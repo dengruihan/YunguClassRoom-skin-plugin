@@ -22,6 +22,7 @@
     sortDir: 'desc',
     splash: true,
     splashEvery: 'always',
+    insights: false,
   };
   const SPLASH_EVERY = ['always', 'daily', 'session'];
   const THEMES = ['system', 'light', 'dark'];
@@ -60,6 +61,7 @@
     if (out.sortDir !== 'asc' && out.sortDir !== 'desc') out.sortDir = 'desc';
     if (typeof out.splash !== 'boolean') out.splash = true;
     if (!SPLASH_EVERY.includes(out.splashEvery)) out.splashEvery = 'always';
+    out.insights = out.insights === true;
     return out;
   }
 
@@ -85,6 +87,7 @@
   function render() {
     $('enabled').checked = !!settings.enabled;
     $('splash').checked = settings.splash !== false;
+    $('insights').checked = settings.insights === true;
     segSet('splashEverySeg', settings.splashEvery || 'always');
     segSet('themeSeg', settings.theme);
     segSet('sortSeg', settings.sort);
@@ -402,6 +405,11 @@
 
   $('splash').addEventListener('change', () => {
     settings.splash = $('splash').checked;
+    save();
+  });
+
+  $('insights').addEventListener('change', () => {
+    settings.insights = $('insights').checked;
     save();
   });
 

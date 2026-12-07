@@ -27,33 +27,82 @@ html.yts-on {
  * 平台给每个板块配了不同颜色的选中态 + 20px 大阴影，这里统一成 Notion 的灰底选中
  * ===================================================================== */
 
-html.yts-on body,
-html.yts-on [class*="PcParentStudentLayout_layout-"],
-html.yts-on [class*="PcParentStudentLayout_main-"],
-html.yts-on [class*="PcParentStudentLayout_content-"] {
-  background: var(--yts-bg) !important;
+/* 页面底色：很淡的色雾，玻璃面板才有东西可以折射 */
+html.yts-on body {
+  background:
+    radial-gradient(900px 520px at 3% -8%, rgba(35, 131, 226, 0.11), transparent 62%),
+    radial-gradient(760px 480px at 98% -6%, rgba(247, 107, 21, 0.07), transparent 60%),
+    radial-gradient(820px 560px at 72% 108%, rgba(15, 123, 108, 0.07), transparent 62%),
+    var(--yts-bg) !important;
   color: var(--yts-text) !important;
   font-family: var(--yts-font);
   -webkit-font-smoothing: antialiased;
 }
 
+/* 外壳的这几层自己不铺底色，色雾要透出来 */
+html.yts-on [class*="PcParentStudentLayout_layout-"],
+html.yts-on [class*="PcParentStudentLayout_main-"],
+html.yts-on [class*="PcParentStudentLayout_content-"] {
+  background: transparent !important;
+  color: var(--yts-text) !important;
+  font-family: var(--yts-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 侧栏：加宽到放得下完整用户名，整块做成毛玻璃 ---------- */
 html.yts-on [class*="PcParentStudentLayout_sidebar-"] {
-  background: var(--yts-surface) !important;
+  width: 104px !important;
+  min-width: 104px !important;
+  max-width: 104px !important;
+  padding: 10px 8px !important;
+  background: var(--yts-glass) !important;
+  -webkit-backdrop-filter: var(--yts-blur);
+  backdrop-filter: var(--yts-blur);
   border-right: 1px solid var(--yts-border) !important;
+}
+
+/* 侧栏里的每一层都跟着新宽度走，不然还是 74px 的老尺寸 */
+html.yts-on [class*="PcParentStudentLayout_sidebarProfile-"],
+html.yts-on [class*="PcParentStudentLayout_userEntry-"],
+html.yts-on [class*="PcParentStudentLayout_userEntryName-"],
+html.yts-on [class*="PcParentStudentLayout_primaryNav-"],
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"],
+html.yts-on [class*="PcParentStudentLayout_utilitySection-"],
+html.yts-on [class*="PcParentStudentLayout_utilityNav-"],
+html.yts-on [class*="PcParentStudentLayout_utilityNavList-"] {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li,
+html.yts-on [class*="PcParentStudentLayout_utilityNavList-"] > li,
+html.yts-on [class*="PcParentStudentLayout_navButton-"] {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_userEntryNamePrimary-"],
+html.yts-on [class*="PcParentStudentLayout_userEntryNameSecondary-"] {
+  width: 100% !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
 }
 
 html.yts-on [class*="PcParentStudentLayout_sidebarDivider-"] {
   background: var(--yts-border) !important;
 }
 
-/* 侧栏导航：去掉彩色底和大阴影 */
+/* 侧栏导航：去掉彩色底和大阴影，形状换成连续曲率 */
 html.yts-on [class*="PcParentStudentLayout_navButton-"] {
   background: transparent !important;
   border: 1px solid transparent !important;
-  border-radius: 8px !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   color: var(--yts-text-2) !important;
-  transition: background 0.15s ease, color 0.15s ease;
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
+  transition: background 0.18s ease, color 0.18s ease;
 }
 
 html.yts-on [class*="PcParentStudentLayout_navButton-"]:hover {
@@ -61,11 +110,14 @@ html.yts-on [class*="PcParentStudentLayout_navButton-"]:hover {
   color: var(--yts-text) !important;
 }
 
+/* 选中态的类名是 ...Active-，和普通态不是同一个选择器，形状要单独再给一遍 */
 html.yts-on [class*="PcParentStudentLayout_navButtonActive-"] {
   background: var(--yts-hover) !important;
   border-color: transparent !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   color: var(--yts-text) !important;
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
 }
 
 html.yts-on [class*="PcParentStudentLayout_navButtonLabel-"] {
@@ -85,19 +137,27 @@ html.yts-on [class*="PcParentStudentLayout_userEntryNameSecondary-"] {
   color: var(--yts-text-3) !important;
 }
 
-/* 二级菜单条：胶囊改成灰底文字 */
+/* 二级菜单条：整条毛玻璃，胶囊改成连续曲率的灰底文字 */
 html.yts-on [class*="PcParentStudentLayout_secondaryBar-"] {
-  background: var(--yts-surface) !important;
+  background: var(--yts-glass) !important;
+  -webkit-backdrop-filter: var(--yts-blur);
+  backdrop-filter: var(--yts-blur);
   border-bottom: 1px solid var(--yts-border) !important;
 }
 
 html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"] {
   background: transparent !important;
   border: 1px solid transparent !important;
-  border-radius: 8px !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   color: var(--yts-text-2) !important;
-  transition: background 0.15s ease, color 0.15s ease;
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+/* 统计页入口：默认不显示，设置里打开后这一条就回来了 */
+html.yts-on.yts-hide-insights [data-yts-insights] {
+  display: none !important;
 }
 
 html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"]:hover {
@@ -108,9 +168,11 @@ html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"]:hover {
 html.yts-on [class*="PcParentStudentLayout_secondaryMenuItemActive-"] {
   background: var(--yts-hover) !important;
   border-color: transparent !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   color: var(--yts-text) !important;
   font-weight: 600;
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
 }
 
 /* 平台自己的「意见反馈」悬浮按钮 */
@@ -123,15 +185,22 @@ html.yts-on [class*="publicService_feedbackBtn"] {
 }
 
 /* 深色外壳：content.css 里那套写死颜色（绿 / 蓝选中态）的旧规则已删除，这里是唯一的一套 */
-html.yts-on.yts-dark body,
+html.yts-on.yts-dark body {
+  background:
+    radial-gradient(900px 520px at 3% -8%, rgba(106, 169, 233, 0.17), transparent 62%),
+    radial-gradient(760px 480px at 98% -6%, rgba(255, 157, 92, 0.11), transparent 60%),
+    radial-gradient(820px 560px at 72% 108%, rgba(77, 171, 154, 0.12), transparent 62%),
+    var(--yts-bg) !important;
+}
+
 html.yts-on.yts-dark [class*="PcParentStudentLayout_layout-"],
 html.yts-on.yts-dark [class*="PcParentStudentLayout_main-"],
 html.yts-on.yts-dark [class*="PcParentStudentLayout_content-"] {
-  background: var(--yts-bg) !important;
+  background: transparent !important;
 }
 
 html.yts-on.yts-dark [class*="PcParentStudentLayout_sidebar-"] {
-  background: var(--yts-surface) !important;
+  background: var(--yts-glass) !important;
   border-right-color: var(--yts-border) !important;
 }
 
@@ -155,8 +224,10 @@ html.yts-on.yts-dark [class*="PcParentStudentLayout_navButtonLabel-"] {
 html.yts-on.yts-dark [class*="PcParentStudentLayout_navButtonActive-"] {
   background: var(--yts-hover) !important;
   border-color: transparent !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   color: var(--yts-text) !important;
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
 }
 
 html.yts-on.yts-dark [class*="PcParentStudentLayout_navButtonLabelActive-"] {
@@ -214,7 +285,7 @@ html.yts-on.yts-dark [class*="PcParentStudentLayout_userEntry-"]:hover {
 }
 
 html.yts-on.yts-dark [class*="PcParentStudentLayout_secondaryBar-"] {
-  background: var(--yts-surface) !important;
+  background: var(--yts-glass) !important;
   border-bottom-color: var(--yts-border) !important;
 }
 
@@ -229,8 +300,10 @@ html.yts-on.yts-dark [class*="PcParentStudentLayout_secondaryMenuItem-"]:hover {
 
 html.yts-on.yts-dark [class*="PcParentStudentLayout_secondaryMenuItemActive-"] {
   background: var(--yts-hover) !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   color: var(--yts-text) !important;
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
 }
 
 /* =====================================================================
@@ -1183,9 +1256,14 @@ html.yts-on.yts-route-exam [class*="_list-print-button_"] {
 }
 
 /* =====================================================================
- * 八、校历（iframe /newSchoolCalendar）
- * 课程块的颜色是数据（每门课一个色），浅色下只收边框和圆角；
- * 深色下整张网格反相 + 旋转色相，这样几十种课程色不用逐个改。
+ * 八、学校校历（iframe /newSchoolCalendar）
+ *
+ * 两条硬约束：
+ *  1. 网格容器 borderBox___2Xgc- 上挂着学校的水印背景图（node.api.yungu.org/watermark），
+ *     所以它只能改 background-color，绝不能写 background / background-image。
+ *  2. 课程块的颜色是数据（每门课一个色，内联在 style 的 linear-gradient 上），
+ *     浅色下保留原色只改形状；深色下对单个课程块做反相 + 色相旋转，
+ *     不再像以前那样把整张网格连水印一起反相。
  * ===================================================================== */
 
 html.yts-on.yts-route-schoolcal,
@@ -1194,42 +1272,155 @@ html.yts-on.yts-route-schoolcal .ant-layout,
 html.yts-on.yts-route-schoolcal .ant-layout-content {
   background: var(--yts-bg) !important;
   color: var(--yts-text) !important;
+  font-family: var(--yts-font) !important;
+  -webkit-font-smoothing: antialiased;
 }
 
-html.yts-on.yts-route-schoolcal [class*="borderBox___1YApG"] {
-  background: var(--yts-surface) !important;
-  border: 1px solid var(--yts-border) !important;
-  border-radius: 12px !important;
+/* 外层白卡：不铺底色，让色雾透出来 */
+html.yts-on.yts-route-schoolcal [class*="borderBox___"]:has([class*="calendarScrollContainer___"]) {
+  background: transparent !important;
+  border: 0 !important;
   box-shadow: none !important;
 }
 
-/* 「学校校历」是一整张白底大图：浅色下只收边框，深色下整块反相 */
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="divBox___"] {
-  background: var(--yts-surface) !important;
+/* 网格本体：只换底色，background-image 是水印，不能动 */
+html.yts-on.yts-route-schoolcal [class*="calendarScrollContainer___"] > [class*="borderBox___"] {
+  background-color: var(--yts-surface) !important;
   border: 1px solid var(--yts-border) !important;
-  border-radius: 12px !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
 }
 
-html.yts-on.yts-dark.yts-route-schoolcal [class*="divBox___"] {
-  border-color: var(--yts-border) !important;
-  border-radius: 12px !important;
-  filter: invert(1) hue-rotate(180deg);
+/* ---------- 表头：吸顶的玻璃条 ---------- */
+html.yts-on.yts-route-schoolcal [class*="colTitle___"] {
+  background: var(--yts-glass) !important;
+  -webkit-backdrop-filter: var(--yts-blur);
+  backdrop-filter: var(--yts-blur);
+  border-bottom: 1px solid var(--yts-border) !important;
+  color: var(--yts-text-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 工具条（网格之外，深浅色都走变量） */
+/* 表头里的斑马底色去掉 */
+html.yts-on.yts-route-schoolcal [class*="colTitle___"] [class*="bgCol___"] {
+  background: transparent !important;
+}
+
+/* 今天：表头文字用强调色 */
+html.yts-on.yts-route-schoolcal [class*="colTitle___"] [class*="currentCol___"] {
+  color: var(--yts-accent) !important;
+  font-weight: 600 !important;
+}
+
+/* ---------- 网格：去掉斑马纹，改成 1px 列分隔线 ---------- */
+html.yts-on.yts-route-schoolcal [class*="timeLineBox___"] {
+  background: transparent !important;
+  border-left: 1px solid var(--yts-border) !important;
+}
+
+html.yts-on.yts-route-schoolcal [class*="tableBody___"] {
+  border-bottom: 1px solid var(--yts-border) !important;
+}
+
+/* 周末两列（周六 / 周日）整列压淡，一眼看出不是上课日；今天如果落在周末就不压 */
+html.yts-on.yts-route-schoolcal [class*="tableBody___"] > div:nth-child(7) > [class*="timeLineBox___"]:not([class*="currentCol___"]),
+html.yts-on.yts-route-schoolcal [class*="tableBody___"] > div:nth-child(8) > [class*="timeLineBox___"]:not([class*="currentCol___"]),
+html.yts-on.yts-route-schoolcal [class*="colTitle___"] > div:nth-child(7) > div:not([class*="currentCol___"]),
+html.yts-on.yts-route-schoolcal [class*="colTitle___"] > div:nth-child(8) > div:not([class*="currentCol___"]) {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text-3) !important;
+}
+
+/* 今天这一列：一层很淡的强调色 */
+html.yts-on.yts-route-schoolcal [class*="tableBody___"] > div > [class*="timeLineBox___"][class*="currentCol___"] {
+  background: var(--yts-accent-soft) !important;
+}
+
+/* 时间轴：右对齐 + 等宽数字 */
+html.yts-on.yts-route-schoolcal [class*="positionBox___"] {
+  background: transparent !important;
+  color: var(--yts-text-3) !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding-right: 12px !important;
+}
+
+/* 「全天」那一行 */
+html.yts-on.yts-route-schoolcal [class*="overlay___"] {
+  background: var(--yts-surface) !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+}
+
+html.yts-on.yts-route-schoolcal [class*="overlay___"] [class*="label___"] {
+  color: var(--yts-text-3) !important;
+  font-size: 11px !important;
+}
+
+/* ---------- 事件块：形状统一成连续曲率 ---------- */
+html.yts-on.yts-route-schoolcal [class*="timelineSegment___"],
+html.yts-on.yts-route-schoolcal [class*="pointRoutine___"] {
+  border-radius: 0 !important;
+  border-color: rgba(55, 53, 47, 0.1) !important;
+  -webkit-mask-box-image: var(--yts-m6) var(--yts-s6) fill / calc(var(--yts-s6) * 1px) / 0 stretch;
+  transition: transform 0.2s var(--yts-ease), filter 0.2s ease;
+  animation: yts-cal-in 0.42s var(--yts-ease-out) backwards;
+  animation-delay: calc(var(--yts-i, 0) * 18ms);
+}
+
+html.yts-on.yts-route-schoolcal [class*="timelineSegment___"]:hover,
+html.yts-on.yts-route-schoolcal [class*="pointRoutine___"]:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+  z-index: 4;
+}
+
+/* 例行 / 公共事件：中性灰底 */
+html.yts-on.yts-route-schoolcal [class*="pointRoutine___"],
+html.yts-on.yts-route-schoolcal [class*="publicStyle___"] {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text-2) !important;
+}
+
+/* 正在进行的事件 */
+html.yts-on.yts-route-schoolcal [class*="activeEl___"] {
+  background: var(--yts-green-soft) !important;
+  color: var(--yts-green) !important;
+  border-color: transparent !important;
+}
+
+/* 个人日程 */
+html.yts-on.yts-route-schoolcal [class*="personalCalendar___"] {
+  background: var(--yts-red-soft) !important;
+  color: var(--yts-red) !important;
+  border-color: transparent !important;
+}
+
+/* ---------- 工具条（网格之外） ---------- */
 html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"],
 html.yts-on.yts-route-schoolcal [class*="importStyle___"],
 html.yts-on.yts-route-schoolcal [class*="tabbleCheck___"] {
   background: var(--yts-surface) !important;
   border-color: var(--yts-border) !important;
-  border-radius: 8px !important;
   box-shadow: none !important;
   color: var(--yts-text-2) !important;
 }
 
+html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"],
 html.yts-on.yts-route-schoolcal [class*="viewToggleItem___"] {
-  border-radius: 6px !important;
+  border-radius: 0 !important;
+  -webkit-mask-box-image: var(--yts-m6) var(--yts-s6) fill / calc(var(--yts-s6) * 1px) / 0 stretch;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"]:hover {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-on.yts-route-schoolcal [class*="viewToggleItem___"] {
   color: var(--yts-text-3) !important;
 }
 
@@ -1249,62 +1440,105 @@ html.yts-on.yts-route-schoolcal [class*="showTypeActive___"] {
   color: #fff !important;
 }
 
-/* 网格内部：只在浅色下改，深色交给下面的反相 */
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="colTitle___"] {
+/* ---------- 动效 ---------- */
+@keyframes yts-cal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.yts-on.yts-route-schoolcal [class*="timelineSegment___"],
+  html.yts-on.yts-route-schoolcal [class*="pointRoutine___"] {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  html.yts-on.yts-route-schoolcal [class*="timelineSegment___"]:hover,
+  html.yts-on.yts-route-schoolcal [class*="pointRoutine___"]:hover {
+    transform: none !important;
+  }
+}
+
+/* ---------- 深色 ----------
+ * 水印图片是不透明的白底图（白底 + 浅灰字），只改 background-color 压不暗它，
+ * 所以深色下仍然要对整张网格反相；再把网格里的每一层反相一次抵消掉，
+ * 这样里面就能直接用深色变量，水印也保持完整可读（只是跟着反了个色）。
+ * 注意网格自己的 background-color 也会被反相，所以深色下不给它设底色，
+ * 反正水印图盖满整张网格。
+ */
+html.yts-on.yts-dark.yts-route-schoolcal [class*="calendarScrollContainer___"] > [class*="borderBox___"] {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+html.yts-on.yts-dark.yts-route-schoolcal [class*="calendarScrollContainer___"] > [class*="borderBox___"] > * {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* 课程块是内联的浅色渐变：它自己再反相一次，抵消掉上面两层之后净剩一次反相，
+   保住每门课的色相 */
+html.yts-on.yts-dark.yts-route-schoolcal [class*="courseEl___"] {
+  filter: invert(1) hue-rotate(180deg) saturate(1.15);
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* 深色下表头不能用 backdrop-filter：它采到的是还没反相的白底，
+   再被两层反相抵消回来就成了一条灰带。改成不透明底色。 */
+html.yts-on.yts-dark.yts-route-schoolcal [class*="colTitle___"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   background: var(--yts-surface) !important;
-  border-bottom: 1px solid var(--yts-border) !important;
+  border-bottom-color: var(--yts-border) !important;
   color: var(--yts-text-2) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="timeLineBox___"] {
+html.yts-on.yts-dark.yts-route-schoolcal [class*="timeLineBox___"] {
   background: transparent !important;
+  border-left-color: var(--yts-border) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="timeLineBox___"][class*="currentCol___"] {
-  background: var(--yts-accent-soft) !important;
+html.yts-on.yts-dark.yts-route-schoolcal [class*="tableBody___"] {
+  border-bottom-color: var(--yts-border) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="tableBody___"] {
-  border-bottom: 1px solid var(--yts-border) !important;
-}
-
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="positionBox___"] {
-  background: var(--yts-surface) !important;
+html.yts-on.yts-dark.yts-route-schoolcal [class*="positionBox___"] {
+  background: transparent !important;
   color: var(--yts-text-3) !important;
-  font-variant-numeric: tabular-nums;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="courseEl___"] {
-  border-color: var(--yts-border) !important;
-  border-radius: 6px !important;
+html.yts-on.yts-dark.yts-route-schoolcal [class*="overlay___"] {
+  background: var(--yts-surface) !important;
+  border-bottom-color: var(--yts-border) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="pointRoutine___"],
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="publicStyle___"] {
+html.yts-on.yts-dark.yts-route-schoolcal [class*="pointRoutine___"],
+html.yts-on.yts-dark.yts-route-schoolcal [class*="publicStyle___"] {
   background: var(--yts-hover) !important;
-  border-color: var(--yts-border) !important;
-  border-radius: 6px !important;
   color: var(--yts-text-2) !important;
+  border-color: var(--yts-border) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="activeEl___"] {
+html.yts-on.yts-dark.yts-route-schoolcal [class*="activeEl___"] {
   background: var(--yts-green-soft) !important;
-  border-radius: 6px !important;
   color: var(--yts-green) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="personalCalendar___"] {
+html.yts-on.yts-dark.yts-route-schoolcal [class*="personalCalendar___"] {
   background: var(--yts-red-soft) !important;
-  border-radius: 6px !important;
   color: var(--yts-red) !important;
 }
 
-html.yts-on.yts-route-schoolcal:not(.yts-dark) [class*="overlay___"] {
+html.yts-on.yts-dark.yts-route-schoolcal [class*="weekChangeBtn___"],
+html.yts-on.yts-dark.yts-route-schoolcal [class*="importStyle___"],
+html.yts-on.yts-dark.yts-route-schoolcal [class*="tabbleCheck___"] {
   background: var(--yts-surface) !important;
-}
-
-html.yts-on.yts-dark.yts-route-schoolcal [class*="borderBox___2Xgc-"] {
-  filter: invert(1) hue-rotate(180deg);
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text-2) !important;
 }
 
 /* =====================================================================
