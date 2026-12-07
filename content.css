@@ -1705,3 +1705,172 @@ html.yts-on .yts-notice-zero {
   display: none !important;
 }
 
+/* =====================================================================
+ * 任务详情：深色模式下漏掉的按钮与文字
+ * ---------------------------------------------------------------------
+ * 平台把一批按钮 / 标签写死成白底深蓝字：深色下要么是一块刺眼的白，
+ * 要么是暗字压暗底直接看不见。下面只覆盖深色，浅色保持平台原样。
+ * 图标都是 lucide（stroke="currentColor"），所以统一改 color 就够。
+ * ===================================================================== */
+
+/* 顶部状态区：「草稿」等小字 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-status,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-status .is-draft {
+  color: var(--yts-text-3) !important;
+}
+
+/* 平台默认按钮（取消 / 刷新）：白底深字 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-default:not(.ant-btn-text) {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border-strong) !important;
+  box-shadow: none !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-default:not(.ant-btn-text) > span {
+  color: inherit !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-default:not(.ant-btn-text):hover:not(:disabled) {
+  background: var(--yts-hover) !important;
+  border-color: var(--yts-border-strong) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-default:not(.ant-btn-text):disabled {
+  background: var(--yts-hover) !important;
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text-3) !important;
+}
+
+/* 纯图标文字按钮（返回、附件的下载 / 预览）：深色图标压暗底 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text,
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text > span,
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text svg {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text:hover:not(:disabled) {
+  background: var(--yts-hover) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text:hover:not(:disabled),
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text:hover:not(:disabled) > span,
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-btn-text:hover:not(:disabled) svg {
+  color: var(--yts-text) !important;
+}
+
+/* 提交区：「添加附件」是浅蓝底 + 蓝色虚线框，文件名是深蓝字 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file--add,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__add-label {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__add-cover {
+  background: var(--yts-accent-soft) !important;
+  border-color: var(--yts-accent) !important;
+  color: var(--yts-accent) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__name {
+  color: var(--yts-text) !important;
+}
+
+/* 缩略图上的编辑按钮：白圆底 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__edit {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border-strong) !important;
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__edit:hover {
+  color: var(--yts-text) !important;
+}
+
+/* 类型角标里的图标是 text-slate-500，压在深色角标上看不清 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__type-badge,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-file__type-badge svg {
+  color: var(--yts-text) !important;
+}
+
+/* 评价列表：平台整块白底，姓名 / 时间 / 内容都是写死的深色 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-comment-list {
+  background: var(--yts-hover) !important;
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-comment-list b,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-comment-list p,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-comment-list p span {
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-comment-list time {
+  color: var(--yts-text-3) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-achievement-comment-list__avatar {
+  background: var(--yts-accent-soft) !important;
+  border-color: var(--yts-border) !important;
+}
+
+/* 同学成果：整块白底 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-peer-list {
+  background: transparent !important;
+  color: var(--yts-text) !important;
+}
+
+/* 空状态文案（暂无评价 / 暂无同学成果）：平台写死成黑色 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-empty-description {
+  color: var(--yts-text-3) !important;
+}
+
+/* 附件目录：悬浮圆按钮 + 弹出的列表 */
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__trigger {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border-strong) !important;
+  box-shadow: var(--yts-shadow-hover) !important;
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__trigger > span,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__trigger svg {
+  color: inherit !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__trigger:hover,
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__trigger.ant-popover-open {
+  color: var(--yts-accent) !important;
+  border-color: var(--yts-accent) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-popover-container {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  box-shadow: var(--yts-shadow-hover) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .ant-popover-arrow-content {
+  background: var(--yts-surface) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__panel header span {
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__panel nav button {
+  background: transparent !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__panel nav button > span {
+  color: inherit !important;
+}
+
+html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__panel nav button:hover {
+  background: var(--yts-hover) !important;
+}
+
+

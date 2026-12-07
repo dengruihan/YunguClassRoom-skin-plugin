@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "云谷任务 · 换肤",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "只在本机为云谷课堂的全部页面重新排版：Notion 风卡片、任务倒计时与紧急度标记、快捷筛选、深色模式（可跟随系统）、已交任务排序，并提供统一的设置页；修好站内信已读后左下角未读红点不消失的问题。不上传任何数据。",
   "permissions": ["storage"],
   "host_permissions": [
