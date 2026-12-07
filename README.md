@@ -1,0 +1,91 @@
+# 云谷任务 · 换肤（YunguClassRoom Skin Plugin）
+
+一个 Chrome 扩展，只在**你自己的浏览器本地**给「云谷课堂」重新排版和配色：Notion 风卡片、任务倒计时与紧急度、快捷筛选、跟随系统的深色模式、已交任务排序，外加一个统一的设置页。不上传任何数据，不额外发请求。
+
+> A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — Notion-style cards, countdowns, system-following dark mode, task sorting, and a unified settings page. Everything runs locally; nothing is uploaded.
+
+**当前版本：v1.9.0** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
+
+---
+
+## 功能
+
+### 外观
+- **Notion 风卡片布局**：任务列表重新排版，信息层级更清楚
+- **倒计时与紧急度标记**：临近截止的任务会被标出来
+- **快捷筛选**：按状态 / 科目快速过滤任务
+- **深色模式**：可跟随系统（系统切换外观时自动跟着变），也可手动锁定浅色 / 深色
+- **启动动画**：打开云谷课堂时播放学校 logo 动画，可设「每次打开 / 每天一次 / 每次会话」，点一下或按 `Esc` 跳过
+- **已交任务排序**：任务列表「已交 / 已归档」页签可按提交时间 / 截止时间 / 发布时间排序，方向可选「最新在前 / 最早在前」
+
+### 账号
+设置页里可以直接：**改头像**、**重置密码**、**切换界面语言**（中 / 英，已打开的页面会自动刷新）、**退出登录**。
+
+### 站内信未读红点
+修好了新版站内信页面「已读之后左下角红点不消失」的问题——徽标会跟真实未读数对齐。
+
+---
+
+## 安装
+
+### 方式一：加载已解压的扩展程序（开发者 / 体验最好）
+1. 克隆或下载本仓库
+2. 打开 Chrome，地址栏输入 `chrome://extensions/`
+3. 右上角打开「开发者模式」
+4. 点「加载已解压的扩展程序」，**选择本仓库根目录**（就是有 `manifest.json` 的那一层）
+5. 打开云谷课堂即可看到效果
+
+### 方式二：下载发行包
+从 [Releases](https://github.com/dengruihan/YunguClassRoom-skin-plugin/releases) 下载 `yungu-task-skin-vX.Y.Z.zip`，解压后同样用「加载已解压的扩展程序」选择解压出来的文件夹。
+
+> 更新插件后如果没看到效果，去 `chrome://extensions/` 点一下插件卡片上的刷新按钮。
+
+---
+
+## 使用
+
+- 点浏览器工具栏的插件图标 → 快捷开关（启用 / 深色模式 / 打开设置页）
+- 完整设置在插件的「设置」页面：外观、排序、启动动画、账号、关于
+- 任务排序也能直接在「我的任务」页面顶部的工具条里切换
+
+---
+
+## 隐私
+
+- 所有样式与逻辑都在本机完成，**不上传任何数据**
+- 权限只有 `storage`（存你的偏好设置），加上对云谷课堂几个域名的访问权限（用于改样式、读你自己的任务数据）
+- 账号相关操作直接调用云谷课堂自己的页面和接口
+
+---
+
+## 目录结构
+
+```
+manifest.json        扩展清单（MV3）
+background.js        后台服务工作线程
+content.js           内容脚本：主题、布局、排序、设置应用
+content.css          页面样式
+content-app.css      应用级样式补丁
+bridge.js            MAIN world 桥：转发页面接口响应
+splash.js / splash.css  启动动画
+options.html/js/css  设置页
+popup.html/js        工具栏弹窗
+icons/               扩展图标
+release/             可直接下载的发行包
+```
+
+## 开发
+
+```bash
+git clone https://github.com/dengruihan/YunguClassRoom-skin-plugin.git
+cd YunguClassRoom-skin-plugin
+# 改完代码后，到 chrome://extensions/ 点插件的刷新按钮即可生效
+```
+
+- `content.js` 在 `document_start` 注入，跨域 iframe 里也生效
+- `bridge.js` 以 `world: "MAIN"` 注入，负责在页面主世界里把 `listLearningOverview` 的响应原样转发出来
+- 调试时可在网址后加 `?yts-splash=play` / `?yts-splash=off` 强制开 / 关启动动画
+
+## License
+
+[MIT](LICENSE)

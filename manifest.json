@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "云谷任务 · 换肤",
+  "version": "1.9.0",
+  "description": "只在本机为云谷课堂的全部页面重新排版：Notion 风卡片、任务倒计时与紧急度标记、快捷筛选、深色模式（可跟随系统）、已交任务排序，并提供统一的设置页；修好站内信已读后左下角未读红点不消失的问题。不上传任何数据。",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://task.yungu.org/*",
+    "https://login.yungu.org/*",
+    "https://evaluation.yungu.org/*",
+    "https://further-education.yungu.org/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "云谷任务 · 换肤",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://task.yungu.org/*",
+        "https://evaluation.yungu.org/*",
+        "https://further-education.yungu.org/*"
+      ],
+      "css": ["content.css", "content-app.css"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://task.yungu.org/*"],
+      "js": ["bridge.js"],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://task.yungu.org/*"],
+      "css": ["splash.css"],
+      "js": ["splash.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

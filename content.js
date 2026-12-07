@@ -1,0 +1,2045 @@
+/*
+ * 云谷任务 · 换肤 —— 内容脚本
+ * 在 task.yungu.org 的所有 frame 里运行，只对「我的任务」列表（#/task）做这些事：
+ *   1. 给未交的任务卡追加一个倒计时标记，并写入紧急度与时间桶
+ *   2. 在页签下方追加一条工具条：
+ *        待完成页签     → 快捷筛选（只作用于当前页）
+ *        已交 / 已归档  → 排序（默认 / 提交时间 / 截止时间 / 发布时间）
+ *        右侧常驻       → 深色模式开关、排序后的翻页
+ *   3. 按插件开关切换 <html> 上的 yts-on / yts-dark
+ * 不改站点原有 DOM 结构，只做追加；样式全部在 content.css。
+ *
+ * 排序的做法：把整张已交列表取回来排好，再写回应用自己的 store（task/save），
+ * 卡片仍然由平台自己渲染，所以点击、状态、评价这些行为都不受影响。
+ * 提交时间来自 /api/studentHomeworkCourseStatistics 的 submitTime 字段。
+ *
+ * 注意：内容脚本在隔离世界，读不到页面的 window.g_app._store，
+ * 所以 store 的读写由同目录的 bridge.js（manifest 里 world: "MAIN"）代理。
+ */
+(() => {
+  'use strict';
+  if (window.__YTS_LOADED__) return;
+  window.__YTS_LOADED__ = true;
+
+  const isTop = window === window.top;
+  const doc = document;
+  let root = doc.documentElement;
+
+  const KEY = 'yts-settings';
+  // theme 是三态：system 跟随系统 / light 固定浅色 / dark 固定深色。
+  // dark 字段是「此刻实际是不是深色」，页面内的开关和旧版本读它。
+  const THEMES = [
+    { key: 'system', label: '跟随系统' },
+    { key: 'light', label: '浅色' },
+    { key: 'dark', label: '深色' },
+  ];
+  const DEFAULT = {
+    enabled: true,
+    theme: 'system',
+    themeExplicit: false,
+    dark: false,
+    sort: 'default',
+    sortDir: 'desc',
+    splash: true,
+    splashEvery: 'always',
+  };
+  const hasExt = typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
+
+  const CARD = '[class*="studentTabCardBox___"]';
+  const GROUP = '[class*="studentSortCard___"]';
+  const HEAD = '[class*="taskHead___"]';
+  const TABBAR = '[class*="tabbar___"]';
+  const CONTENT = '[class*="taskContent___"]';
+  const DONE = /已交|已确认|已归档|已上交/;
+  const DAY = 86400000;
+  const PAGE = 10;
+  const SUBMIT_TTL = 10 * 60 * 1000;
+
+  const CHIPS = [
+    { key: 'all', label: '全部' },
+    { key: 'today', label: '今天' },
+    { key: 'tomorrow', label: '明天' },
+    { key: 'week', label: '7 天内' },
+    { key: 'overdue', label: '已逾期' },
+  ];
+
+  const SORTS = [
+    { key: 'default', label: '默认' },
+    { key: 'submit', label: '提交时间' },
+    { key: 'deadline', label: '截止时间' },
+    { key: 'publish', label: '发布时间' },
+  ];
+
+  const state = {
+    enabled: true,
+    theme: 'system',
+    dark: false,
+    splash: true,
+    splashEvery: 'always',
+    filter: 'all',
+    sort: 'default',
+    sortDir: 'desc',
+    page: 1,
+  };
+
+  // 排序用的缓存与状态
+  const sort = {
+    all: null, // 当前页签的完整任务数组（服务端顺序）
+    sig: '', // 这份数据对应的查询条件
+    submitMap: null, // taskPublishId -> 提交时间（毫秒）
+    submitAt: 0,
+    ours: null, // 我们写进 store 的那份数据
+    owning: false, // store 里现在是不是我们的数据
+    loading: false,
+    error: '',
+    total: 0,
+    pages: 1,
+    missing: 0,
+  };
+
+  let bar = null;
+  let parts = null;
+  let fab = null;
+  let emptyEl = null;
+  let timer = 0;
+
+  /* ---------- 开关与设置 ---------- */
+  function normalize(s) {
+    const out = Object.assign({}, DEFAULT, s || {});
+    if (!SORTS.some((x) => x.key === out.sort)) out.sort = 'default';
+    if (out.sortDir !== 'asc' && out.sortDir !== 'desc') out.sortDir = 'desc';
+    // 启动动画的两项也要原样带回来：写设置时漏掉它们会被重置成默认
+    if (typeof out.splash !== 'boolean') out.splash = true;
+    if (out.splashEvery !== 'daily' && out.splashEvery !== 'session') out.splashEvery = 'always';
+    if (!THEMES.some((x) => x.key === out.theme)) out.theme = 'system';
+    // 固定档必须带 themeExplicit 标记才算数。v1.4–v1.6 里在页面内点一下深色开关就会
+    // 把主题永久写死（更早的版本只有 dark 布尔值），那些都不是在设置页里选过的，
+    // 一律回到跟随系统；在设置页 / 弹窗里明确选过浅色或深色的，照旧保留。
+    if (out.theme !== 'system' && !(s && s.themeExplicit === true)) out.theme = 'system';
+    out.themeExplicit = out.theme !== 'system';
+    return out;
+  }
+
+  /* ---------- 深色模式：跟随系统 ---------- */
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function systemDark() {
+    return !!(mq && mq.matches);
+  }
+
+  function effectiveDark(theme) {
+    return theme === 'dark' || (theme === 'system' && systemDark());
+  }
+
+  function themeLabel() {
+    const t = THEMES.find((x) => x.key === state.theme) || THEMES[0];
+    return t.label;
+  }
+
+  function themeTip() {
+    if (state.theme !== 'system') return '深色模式：' + themeLabel();
+    return '深色模式：跟随系统（当前' + (state.dark ? '深色' : '浅色') + '）';
+  }
+
+  function readSettings(cb) {
+    if (hasExt) {
+      chrome.storage.local.get([KEY], (res) => {
+        const raw = (res && res[KEY]) || {};
+        const s = normalize(raw);
+        mirror(s); // 顺手把镜像补上：只在设置页改过设置时，页面里原本没有镜像
+        healStorage(raw, s);
+        cb(s);
+      });
+      return;
+    }
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { local = null; }
+    cb(normalize(window.__YTS_SETTINGS__ || local || {}));
+  }
+
+  // 启动动画（splash.js）在 document_start 要同步读设置，等不起 chrome.storage 的异步回调，
+  // 所以每次写设置都顺手镜像一份到 localStorage
+  function mirror(s) {
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* 隐私模式下忽略 */ }
+  }
+
+  // 读到「没带标记的固定档」时把它落回存储（normalize 已经把它当回跟随系统），
+  // 免得这份旧值一直留在那儿
+  function healStorage(raw, norm) {
+    if (!hasExt || !raw) return;
+    if (raw.theme === norm.theme && raw.themeExplicit === norm.themeExplicit) return;
+    chrome.storage.local.set({ [KEY]: norm });
+  }
+
+  function writeSettings() {
+    const payload = {
+      enabled: state.enabled,
+      theme: state.theme,
+      themeExplicit: state.theme !== 'system',
+      dark: state.dark,
+      sort: state.sort,
+      sortDir: state.sortDir,
+      splash: state.splash,
+      splashEvery: state.splashEvery,
+    };
+    mirror(payload);
+    if (hasExt) {
+      chrome.storage.local.set({ [KEY]: payload });
+      return;
+    }
+    try { localStorage.setItem(KEY, JSON.stringify(payload)); } catch (e) { /* 隐私模式下忽略 */ }
+    window.dispatchEvent(new CustomEvent('yts-settings', { detail: payload }));
+  }
+
+  function adopt(s) {
+    state.enabled = !!s.enabled;
+    state.theme = s.theme;
+    state.dark = effectiveDark(s.theme);
+    state.sort = s.sort;
+    state.sortDir = s.sortDir;
+    state.splash = s.splash !== false;
+    state.splashEvery = s.splashEvery;
+  }
+
+  // 深色模式要连外层外壳一起压暗，所以把状态同步到顶层文档
+  function syncTop() {
+    if (isTop) return;
+    try {
+      const top = window.top;
+      const el = top && top.document && top.document.documentElement;
+      if (!el) return;
+      el.classList.toggle('yts-on', !!state.enabled);
+      el.classList.toggle('yts-dark', !!state.enabled && !!state.dark);
+    } catch (e) { /* 跨域时忽略 */ }
+  }
+
+  function applySettings() {
+    const on = !!state.enabled;
+    root.classList.toggle('yts-on', on);
+    root.classList.toggle('yts-dark', on && !!state.dark);
+    syncTop();
+    syncRoute();
+    if (on && state.dark) scheduleInk();
+    else clearInk();
+    schedule();
+  }
+
+  if (hasExt && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !changes[KEY]) return;
+      const raw = changes[KEY].newValue || {};
+      const s = normalize(raw);
+      mirror(s);
+      adopt(s);
+      applySettings();
+      healStorage(raw, s);
+    });
+  }
+  window.addEventListener('yts-settings', (e) => {
+    adopt(normalize((e && e.detail) || {}));
+    applySettings();
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    readSettings((s) => { adopt(s); applySettings(); });
+  });
+
+  // 系统外观切了（跟随系统时）跟着切。
+  // 不能只靠每个 frame 自己的 matchMedia 事件：实测有 frame 收不到（跨域 iframe 尤其明显），
+  // 而云谷课堂的任务列表 / 日历 / 统计都在 iframe 里。所以任何一处感知到变化，都把
+  // 「此刻实际是不是深色」写回存储，其他 frame 和标签页靠 storage 变更事件一起跟上；
+  // 页面重新可见时和每分钟的自检再对一次账，漏掉的事件能自己补上。
+  function syncSystem() {
+    if (state.theme !== 'system') return;
+    const d = systemDark();
+    if (d === !!state.dark) return;
+    state.dark = d;
+    applySettings();
+    writeSettings();
+  }
+
+  if (mq) {
+    if (mq.addEventListener) mq.addEventListener('change', syncSystem);
+    else if (mq.addListener) mq.addListener(syncSystem);
+  }
+  doc.addEventListener('visibilitychange', () => { if (!doc.hidden) syncSystem(); });
+
+  // 平台的 <html lang> 恒为 en，所以按外壳导航的文案判断当前语言
+  function pageLang() {
+    const labels = doc.querySelectorAll('[class*="PcParentStudentLayout_navButtonLabel-"]');
+    for (let i = 0; i < labels.length; i++) {
+      const t = (labels[i].textContent || '').trim();
+      if (!t) continue;
+      return /[\u4e00-\u9fa5]/.test(t) ? 'cn' : 'en';
+    }
+    return '';
+  }
+
+  // 设置页会来问当前语言和主题
+  if (hasExt && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (!msg || msg.type !== 'yts-info') return;
+      sendResponse({
+        lang: pageLang(),
+        theme: state.theme,
+        dark: state.dark,
+        enabled: state.enabled,
+        route: routeOf(),
+      });
+    });
+  }
+
+  /* ---------- 路由：任务列表 / 日历 / 统计 / 任务详情 + 全站其他板块 ---------- */
+  function onTaskRoute() {
+    return /^#\/task(\?|$)/.test(location.hash || '');
+  }
+
+  // 外壳（task.yungu.org）走 hash；内嵌应用有的走 pathname，有的走自己的 hash，
+  // 还有两个跨域子应用（evaluation / further-education）嵌在 iframe 里。
+  function routeOf() {
+    const host = location.hostname || '';
+    const p = location.pathname || '';
+    const h = location.hash || '';
+    if (host === 'evaluation.yungu.org') return 'eval';
+    if (host === 'further-education.yungu.org') return 'planning';
+    if (/^\/classroom\/student\/tasks\//.test(p)) return 'detail';
+    if (/^\/classroom\/student\/course/.test(p)) return 'course';
+    if (/^\/newSchoolCalendar/.test(p)) return 'schoolcal';
+    if (/^\/exam(\/|$)/.test(p)) return 'exam';
+    if (/^\/umiTask/.test(p)) {
+      if (/^#\/standardizedExam/.test(h)) return 'examlist';
+      if (/^#\/taskCalendar/.test(h)) return 'calendar';
+      if (/^#\/taskDetail/.test(h)) return 'insights';
+      if (/^#\/task(\?|$)/.test(h)) return 'task';
+      return '';
+    }
+    if (/^#\/task(\?|$)/.test(h)) return 'task';
+    if (/^#\/taskCalendar/.test(h)) return 'calendar';
+    if (/^#\/taskDetail/.test(h)) return 'insights';
+    if (/^#\/student\/course/.test(h)) return 'classroom';
+    if (/^#\/studentTargetDetail/.test(h)) return 'goal';
+    if (/^#\/archives/.test(h)) return 'portfolio';
+    if (/^#\/studentTemplate/.test(h)) return 'behavior';
+    if (/^#\/studentCourse/.test(h)) return 'academic';
+    if (/^#\/(stage|literacy|defense|literacyReportCardOfStudent)(\?|$|\/)/.test(h)) return 'assessment';
+    if (/^#\/furtherEducationPlanning/.test(h)) return 'future';
+    if (/^#\/mistakesCollection/.test(h)) return 'tests';
+    if (/^#\/treasureChest/.test(h)) return 'tools';
+    if (/^#\/(calendar|schoolcalendar)(\?|$)/.test(h)) return 'caltop';
+    return '';
+  }
+
+  const ROUTE_CLASS = {
+    task: 'yts-route-task',
+    calendar: 'yts-route-cal',
+    insights: 'yts-route-insights',
+    detail: 'yts-route-detail',
+    classroom: 'yts-route-classroom',
+    course: 'yts-route-course',
+    goal: 'yts-route-goal',
+    portfolio: 'yts-route-portfolio',
+    behavior: 'yts-route-behavior',
+    academic: 'yts-route-academic',
+    assessment: 'yts-route-assessment',
+    eval: 'yts-route-eval',
+    future: 'yts-route-future',
+    examlist: 'yts-route-examlist',
+    planning: 'yts-route-planning',
+    tests: 'yts-route-tests',
+    exam: 'yts-route-exam',
+    tools: 'yts-route-tools',
+    schoolcal: 'yts-route-schoolcal',
+    caltop: 'yts-route-caltop',
+  };
+
+  // 这四页有自己的一套排版；其余页面统一走「全站层」（content-app.css）
+  const BESPOKE = { task: 1, calendar: 1, insights: 1, detail: 1 };
+
+  function syncRoute() {
+    if (!root) return;
+    const r = routeOf();
+    Object.keys(ROUTE_CLASS).forEach((k) => {
+      root.classList.toggle(ROUTE_CLASS[k], k === r);
+    });
+    root.classList.toggle('yts-app', !!r && !BESPOKE[r]);
+  }
+
+  /* ---------- 截止时间解析 ---------- */
+  function parseDeadline(text) {
+    if (!text) return null;
+    let y = null, mo = null, d = null;
+    const full = /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(text);
+    if (full) {
+      y = +full[1]; mo = +full[2]; d = +full[3];
+    } else {
+      const short = /(\d{1,2})[-/.](\d{1,2})/.exec(text);
+      if (!short) return null;
+      mo = +short[1]; d = +short[2];
+      const now = new Date();
+      y = now.getFullYear();
+      // 站点只写到月日：比今天早半年以上的，按明年处理
+      if (now.getTime() - new Date(y, mo - 1, d).getTime() > 180 * DAY) y += 1;
+    }
+    const time = /(\d{1,2}):(\d{2})/.exec(text);
+    const hh = time ? +time[1] : 23;
+    const mm = time ? +time[2] : 59;
+    const ts = new Date(y, mo - 1, d, hh, mm, 0, 0).getTime();
+    return Number.isFinite(ts) ? ts : null;
+  }
+
+  function describe(ts, now) {
+    const diff = ts - now;
+    const abs = Math.abs(diff);
+    const mins = Math.round(abs / 60000);
+    const hours = Math.floor(abs / 3600000);
+    const days = Math.floor(abs / DAY);
+    let label;
+    if (diff < 0) {
+      if (mins < 60) label = '刚逾期';
+      else if (hours < 24) label = '逾期 ' + hours + ' 小时';
+      else label = '逾期 ' + days + ' 天';
+    } else if (mins < 60) {
+      label = '还剩 ' + Math.max(1, mins) + ' 分钟';
+    } else if (hours < 24) {
+      label = '还剩 ' + hours + ' 小时';
+    } else if (days < 7) {
+      label = '还剩 ' + days + ' 天';
+    } else {
+      label = days + ' 天后';
+    }
+    let level;
+    if (diff < 0) level = 'overdue';
+    else if (hours < 6) level = 'critical';
+    else if (hours < 24) level = 'soon';
+    else if (days < 3) level = 'week';
+    else level = 'later';
+    return { label: label, level: level };
+  }
+
+  function bucket(ts, now) {
+    if (ts < now) return 'overdue';
+    const n = new Date(now);
+    const start = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+    if (ts < start + DAY) return 'today';
+    if (ts < start + 2 * DAY) return 'tomorrow';
+    if (ts < start + 8 * DAY) return 'week';
+    return 'later';
+  }
+
+  function setData(el, name, value) {
+    if (el.dataset[name] !== value) el.dataset[name] = value;
+  }
+
+  function setText(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  function pad(n) {
+    return n < 10 ? '0' + n : '' + n;
+  }
+
+  function fmtShort(ts) {
+    const d = new Date(ts);
+    return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function fmtDate(ts) {
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  /* ---------- 强调色标记 ---------- */
+  // 老师粘过来的正文、统计表里的数字都带内联颜色。CSS 用 !important 统一成正文色，
+  // 但那样会把「红色强调」一起抹掉，所以先在这里认出强调色，打上 data-yts-accent。
+  function parseRgb(str) {
+    if (!str) return null;
+    let m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(str);
+    if (m) return [+m[1], +m[2], +m[3]];
+    m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(str.trim());
+    if (!m) return null;
+    let h = m[1];
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+
+  // 返回色相与饱和度；灰阶返回 null
+  function hueOf(rgb) {
+    const r = rgb[0] / 255;
+    const g = rgb[1] / 255;
+    const b = rgb[2] / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    if (d < 0.08) return null;
+    let h;
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h = Math.round(h * 60);
+    if (h < 0) h += 360;
+    const l = (max + min) / 2;
+    const s = d / (1 - Math.abs(2 * l - 1) || 1);
+    return { h: h, s: s };
+  }
+
+  function markAccents(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('[style]').forEach((el) => {
+      if (el.dataset.ytsRt) return;
+      el.dataset.ytsRt = '1';
+      const rgb = parseRgb(el.style.color);
+      if (!rgb) return;
+      const hs = hueOf(rgb);
+      if (!hs || hs.s < 0.35) return;
+      // 蓝紫是标题色，按正文处理；红 / 橙 / 绿才算强调
+      if (hs.h <= 45 || hs.h >= 330) el.dataset.ytsAccent = 'red';
+      else if (hs.h <= 75) el.dataset.ytsAccent = 'amber';
+      else if (hs.h <= 170) el.dataset.ytsAccent = 'green';
+    });
+  }
+
+  /* ---------- 悬浮深色开关 ---------- */
+  // 列表页的深色开关在工具条里；日历 / 统计 / 详情页没有工具条，给一个悬浮按钮。
+  const ICON_MOON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+  const ICON_SUN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>';
+
+  function ensureFab() {
+    // 只在顶层文档放一个：iframe 里再放一个会叠出两个按钮
+    if (!isTop || !doc.body) return;
+    if (!fab || !fab.isConnected) {
+      fab = doc.createElement('button');
+      fab.type = 'button';
+      fab.className = 'yts-fab';
+      fab.setAttribute('aria-label', '切换深色模式');
+      fab.addEventListener('click', toggleDark);
+      doc.body.appendChild(fab);
+    }
+    const icon = state.dark ? 'sun' : 'moon';
+    if (fab.dataset.icon !== icon) {
+      fab.dataset.icon = icon;
+      fab.innerHTML = state.dark ? ICON_SUN : ICON_MOON;
+    }
+    const pressed = String(!!state.dark);
+    if (fab.getAttribute('aria-pressed') !== pressed) fab.setAttribute('aria-pressed', pressed);
+    const tip = themeTip();
+    if (fab.title !== tip) fab.title = tip;
+  }
+
+  function removeFab() {
+    if (fab) {
+      fab.remove();
+      fab = null;
+    }
+  }
+
+  /* ---------- 倒计时标记 ---------- */
+  function enhance() {
+    const now = Date.now();
+    doc.querySelectorAll(CARD).forEach((box) => {
+      const card = box.querySelector('[class*="studentCard___"]');
+      if (!card) return;
+      const deadEl = card.querySelector('[class*="deadTime___"]');
+      const statusEl = card.querySelector('[class*="status___"]');
+      const status = statusEl ? statusEl.textContent.trim() : '';
+      const ts = parseDeadline(deadEl ? deadEl.textContent : '');
+      const pending = ts !== null && !DONE.test(status);
+      let chip = card.querySelector('.yts-due');
+
+      if (!pending) {
+        if (chip) chip.remove();
+        if (box.dataset.ytsLevel) delete box.dataset.ytsLevel;
+        setData(box, 'ytsBucket', 'none');
+        return;
+      }
+      const info = describe(ts, now);
+      if (!chip) {
+        chip = doc.createElement('span');
+        chip.className = 'yts-due';
+        card.appendChild(chip);
+      }
+      setText(chip, info.label);
+      setData(box, 'ytsLevel', info.level);
+      setData(box, 'ytsBucket', bucket(ts, now));
+    });
+  }
+
+  /* ---------- 提交时间标记（只在按提交时间排序时出现） ---------- */
+  // 平台重绘列表有延迟：卡片和任务对不上时宁可不标，也不要把时间贴到别的任务上
+  function sameTask(card, task) {
+    if (!task) return false;
+    const el = card.querySelector('[class*="title___"]');
+    const dom = el ? (el.textContent || '').trim() : '';
+    const want = String(task.title || '').trim();
+    if (!dom || !want) return false;
+    if (dom === want) return true;
+    const n = Math.min(dom.length, want.length, 24); // 平台可能截断超长标题
+    return n >= 8 && dom.slice(0, n) === want.slice(0, n);
+  }
+
+  function enhanceSubmit() {
+    const show = sort.owning && state.sort === 'submit' && !!sort.submitMap && isSortableTab();
+    const group = show && sort.ours && sort.ours.data[0] ? sort.ours.data[0].taskList : null;
+    const cards = doc.querySelectorAll(CARD);
+    const mapped = !!group && group.length === cards.length;
+    cards.forEach((box, i) => {
+      const card = box.querySelector('[class*="studentCard___"]');
+      if (!card) return;
+      let chip = card.querySelector('.yts-submit');
+      const task = mapped && sameTask(card, group[i]) ? group[i] : null;
+      const ts = task ? sort.submitMap.get(task.taskPublishId) : null;
+      if (!ts) {
+        if (chip) chip.remove();
+        return;
+      }
+      if (!chip) {
+        chip = doc.createElement('span');
+        chip.className = 'yts-submit';
+        card.appendChild(chip);
+      }
+      setText(chip, '提交 ' + fmtShort(ts));
+    });
+  }
+
+  /* ---------- 与页面主世界的桥 ---------- */
+  // 内容脚本跑在隔离世界，读不到页面自己的 window.g_app._store（平台的任务列表数据在里面）。
+  // 排序需要的 store 读写由 manifest 里 world: "MAIN" 的 bridge.js 代理：
+  // 它把状态快照 postMessage 过来，我们把 dispatch 也 postMessage 过去。
+  const BRIDGE_TAG = 'yts-bridge';
+  const bridge = { snap: null, seq: 0, pending: {}, lastPing: 0 };
+  const bootAt = Date.now();
+
+  function postToPage(name, payload) {
+    const id = ++bridge.seq;
+    try {
+      window.postMessage({ yts: BRIDGE_TAG, dir: 'c2p', id: id, name: name, payload: payload }, '*');
+    } catch (e) { /* 忽略 */ }
+    return id;
+  }
+
+  function pingBridge() {
+    const now = Date.now();
+    if (now - bridge.lastPing < 1000) return;
+    bridge.lastPing = now;
+    postToPage('ping', null);
+  }
+
+  function dispatchToPage(action, ours) {
+    return new Promise((resolve) => {
+      const id = postToPage('dispatch', { action: action, ours: !!ours });
+      bridge.pending[id] = resolve;
+      setTimeout(() => {
+        if (bridge.pending[id]) {
+          delete bridge.pending[id];
+          resolve(false);
+        }
+      }, 3000);
+    });
+  }
+
+  // 和 dispatchToPage 同一套回执机制，只是消息名不同（不会碰排序用的 ours 标记）
+  function askPage(name, payload) {
+    return new Promise((resolve) => {
+      const id = postToPage(name, payload);
+      bridge.pending[id] = resolve;
+      setTimeout(() => {
+        if (bridge.pending[id]) {
+          delete bridge.pending[id];
+          resolve(false);
+        }
+      }, 3000);
+    });
+  }
+
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || msg.yts !== BRIDGE_TAG) return;
+    // 站内信有时开在 iframe 里：子 frame 把「已读」转发上来，由顶层去对未读数
+    if (msg.dir === 'c2p' && msg.name === 'notice-read') {
+      if (e.source !== window && e.origin === location.origin) noticeOnRead();
+      return;
+    }
+    if (e.source !== window || msg.dir !== 'p2c') return;
+    if (msg.name === 'state') {
+      const p = msg.payload || {};
+      bridge.snap = p.ready ? p : null;
+      // 平台自己刷了列表（切页签、搜索、刷新）：交还控制权并让缓存失效
+      if (sort.owning && bridge.snap && !bridge.snap.ours) {
+        sort.owning = false;
+        sort.ours = null;
+        sort.all = null;
+        sort.sig = '';
+        if (root) root.classList.remove('yts-own');
+      }
+      schedule();
+      return;
+    }
+    if (msg.name === 'overview') {
+      xqOnData(msg.payload);
+      return;
+    }
+    if (msg.name === 'notice-read') {
+      noticeOnRead();
+      return;
+    }
+    if (msg.name === 'res' && msg.payload && bridge.pending[msg.payload.id]) {
+      const done = bridge.pending[msg.payload.id];
+      delete bridge.pending[msg.payload.id];
+      done(!!msg.payload.ok);
+    }
+  });
+
+  /* ---------- 平台状态（来自桥的快照） ---------- */
+  function taskState() {
+    return bridge.snap;
+  }
+
+  function activeTabEl() {
+    return doc.querySelector(TABBAR + ' li[class*="active___"]');
+  }
+
+  // 页签对应的任务状态：待完成 0、已交 2、已归档 1（已归档的请求要带学期）
+  function statusOf() {
+    const st = bridge.snap;
+    const a = st && typeof st.status === 'number' ? st.status : null;
+    if (a === 0 || a === 1 || a === 2) return a;
+    const el = activeTabEl();
+    if (!el) return -1;
+    return el.id === 'tab1' ? 2 : el.id === 'tab2' ? 1 : 0;
+  }
+
+  function isTodoTab() {
+    const el = activeTabEl();
+    if (el) return el.id === 'tab0';
+    return statusOf() === 0;
+  }
+
+  // 只有真正渲染任务列表的 frame 才有页签栏；外层外壳即使也有自己的 store 也不参与排序
+  function isListFrame() {
+    return !!doc.querySelector(TABBAR);
+  }
+
+  function isSortableTab() {
+    if (!isListFrame()) return false;
+    const s = statusOf();
+    return s === 1 || s === 2;
+  }
+
+  function paramsOf(st) {
+    const status = statusOf();
+    const s = st || bridge.snap || {};
+    return {
+      status: status,
+      courseId: s.courseId || '',
+      keyword: s.keyWord || '',
+      semesterId: status === 1 ? s.semesterId || '' : '',
+    };
+  }
+
+  function sigOf(p) {
+    return p.status + '|' + p.courseId + '|' + p.keyword + '|' + p.semesterId;
+  }
+
+  /* ---------- 数据加载 ---------- */
+  async function fetchJson(url) {
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    if (!j || j.status === false) throw new Error((j && j.message) || '接口返回失败');
+    return j.content;
+  }
+
+  function listUrl(p, pageNum, pageSize) {
+    let url = '/api/getAllTasks?courseId=' + encodeURIComponent(p.courseId) +
+      '&includeContentLike=' + encodeURIComponent(p.keyword) +
+      '&inCludeTaskStatus=' + p.status +
+      '&pageNum=' + pageNum +
+      '&pageSize=' + pageSize;
+    if (p.semesterId !== '' && p.semesterId !== null && p.semesterId !== undefined) {
+      url += '&semesterId=' + encodeURIComponent(p.semesterId);
+    }
+    return url;
+  }
+
+  function flatten(content) {
+    const all = [];
+    ((content && content.data) || []).forEach((g) => (g.taskList || []).forEach((t) => all.push(t)));
+    return all;
+  }
+
+  // 一次取回整张列表（服务端 pageSize 上限足够大，不够再翻）
+  async function loadAll(p) {
+    const first = await fetchJson(listUrl(p, 1, 500));
+    const all = flatten(first);
+    const total = Number(first && first.total) || all.length;
+    let page = 2;
+    while (all.length < total && page <= 20) {
+      const more = flatten(await fetchJson(listUrl(p, page, 500)));
+      if (!more.length) break;
+      more.forEach((t) => all.push(t));
+      page += 1;
+    }
+    return all;
+  }
+
+  async function currentUserId() {
+    const c = await fetchJson('/api/currentUser');
+    return c && c.userId ? c.userId : null;
+  }
+
+  // 提交时间只在统计接口里，字段是 submitTime（毫秒）
+  async function loadSubmitMap(all) {
+    const stuId = (all[0] && all[0].stuId) || (await currentUserId());
+    if (!stuId) throw new Error('拿不到学生 ID');
+    let minPub = Infinity;
+    let maxDl = -Infinity;
+    all.forEach((t) => {
+      if (t.publishTimeMillis) minPub = Math.min(minPub, t.publishTimeMillis);
+      if (t.deadlineTimeMillis) maxDl = Math.max(maxDl, t.deadlineTimeMillis);
+    });
+    const now = Date.now();
+    if (!Number.isFinite(minPub)) minPub = now - 400 * DAY;
+    if (!Number.isFinite(maxDl)) maxDl = now + 400 * DAY;
+    const url = '/api/studentHomeworkCourseStatistics?studentId=' + encodeURIComponent(stuId) +
+      '&weekType=4&startTime=' + fmtDate(minPub - 30 * DAY) +
+      '&endTime=' + fmtDate(maxDl + 30 * DAY);
+    const content = await fetchJson(url);
+    const map = new Map();
+    const walk = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 8) return;
+      if (Array.isArray(o)) {
+        o.forEach((x) => walk(x, depth + 1));
+        return;
+      }
+      const id = o.taskPublishId;
+      if (id !== undefined && id !== null && o.submitTime) {
+        const n = Number(o.submitTime);
+        if (Number.isFinite(n) && !map.has(id)) map.set(id, n);
+      }
+      Object.keys(o).forEach((k) => walk(o[k], depth + 1));
+    };
+    walk(content, 0);
+    return map;
+  }
+
+  /* ---------- 排序 ---------- */
+  function num(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function valueOf(task, key) {
+    if (key === 'submit') {
+      const v = sort.submitMap ? sort.submitMap.get(task.taskPublishId) : undefined;
+      return v === undefined ? null : v;
+    }
+    if (key === 'deadline') return num(task.deadlineTimeMillis);
+    if (key === 'publish') return num(task.publishTimeMillis);
+    return null;
+  }
+
+  function sortTasks(all) {
+    if (state.sort === 'default') return all.slice();
+    const dir = state.sortDir === 'asc' ? 1 : -1;
+    const key = state.sort;
+    return all.slice().sort((a, b) => {
+      const va = valueOf(a, key);
+      const vb = valueOf(b, key);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1; // 没有时间的永远排在最后
+      if (vb === null) return -1;
+      if (va === vb) return 0;
+      return va > vb ? dir : -dir;
+    });
+  }
+
+  function applyPage() {
+    if (!sort.all) return;
+    const sorted = sortTasks(sort.all);
+    sort.total = sorted.length;
+    sort.pages = Math.max(1, Math.ceil(sort.total / PAGE));
+    if (state.page > sort.pages) state.page = sort.pages;
+    if (state.page < 1) state.page = 1;
+    const slice = sorted.slice((state.page - 1) * PAGE, state.page * PAGE);
+    sort.missing = state.sort === 'submit' && sort.submitMap
+      ? sorted.filter((t) => !sort.submitMap.has(t.taskPublishId)).length
+      : 0;
+    if (!bridge.snap) return;
+    const content = { pageSize: PAGE, pageNum: state.page, total: sort.total, data: [{ groupName: 'list', taskList: slice }] };
+    sort.ours = content;
+    sort.owning = true;
+    root.classList.add('yts-own');
+    dispatchToPage({ type: 'task/save', AllTasks: content }, true).then((ok) => {
+      // 桥没接上：别假装已经排好序，让工具条把问题说出来
+      if (ok || sort.ours !== content) return;
+      sort.owning = false;
+      sort.ours = null;
+      if (root) root.classList.remove('yts-own');
+      sort.error = '写回列表失败';
+      renderBar();
+    });
+    // 列表内容整个换掉了，回到顶部
+    const scroller = doc.querySelector(CONTENT);
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  // 把列表交还给平台：按平台自己的参数取回第一页
+  function restorePlatform() {
+    sort.owning = false;
+    sort.ours = null;
+    state.page = 1;
+    if (root) root.classList.remove('yts-own');
+    const st = taskState();
+    if (!st) return;
+    const p = paramsOf(st);
+    fetchJson(listUrl(p, 1, PAGE))
+      .then((content) => {
+        if (!content || sort.owning) return;
+        const n = (content.data || []).reduce((a, g) => a + ((g && g.taskList) || []).length, 0);
+        // 我们拼的地址拿不到数据（平台这个页签走的是别的接口）：宁可留着现在的列表，也不要把它清空
+        if (!n && Number(content.total) > 0) return;
+        // 平台自己已经刷过列表了：别用我们的结果盖掉它
+        if (bridge.snap && !bridge.snap.ours) return;
+        dispatchToPage({ type: 'task/save', AllTasks: content }, false);
+      })
+      .catch(() => { /* 交还失败就保持现状，平台下次刷新会自己恢复 */ });
+  }
+
+  // 查询条件变了（切页签、搜索、筛课程）：平台会自己刷列表，这里只交还控制权，不再发请求去盖它
+  function handBack() {
+    sort.owning = false;
+    sort.ours = null;
+    state.page = 1;
+    if (root) root.classList.remove('yts-own');
+    // 万一平台没刷（store 里还是我们那份数据），再按平台参数取回第一页
+    setTimeout(() => {
+      if (sort.owning || !state.enabled) return;
+      if (bridge.snap && bridge.snap.ours) restorePlatform();
+    }, 1500);
+  }
+
+  function refreshSort(reapply) {
+    if (!state.enabled || !root || !root.classList.contains('yts-route-task')) return;
+    const st = taskState();
+    if (!st) {
+      pingBridge();
+      return;
+    }
+    const p = paramsOf(st);
+    const sig = sigOf(p);
+    if (!isSortableTab() || state.sort === 'default') {
+      if (sort.owning) {
+        if (sort.sig && sig !== sort.sig) handBack();
+        else restorePlatform();
+      }
+      return;
+    }
+    if (sort.loading) return;
+    const needSubmit = state.sort === 'submit';
+    const staleData = !sort.all || sort.sig !== sig;
+    const staleSubmit = needSubmit && (!sort.submitMap || Date.now() - sort.submitAt > SUBMIT_TTL);
+    if (staleData || staleSubmit) {
+      loadSorted(p, sig, needSubmit);
+      return;
+    }
+    if (reapply || !sort.owning) applyPage();
+    renderBar();
+    enhanceSubmit();
+  }
+
+  async function loadSorted(p, sig, needSubmit) {
+    sort.loading = true;
+    sort.error = '';
+    renderBar();
+    try {
+      if (!sort.all || sort.sig !== sig) {
+        const all = await loadAll(p);
+        const st = taskState();
+        if (!st || sigOf(paramsOf(st)) !== sig) {
+          // 加载期间查询条件又变了：丢掉这份数据，等下一轮重新取
+          sort.loading = false;
+          schedule();
+          return;
+        }
+        sort.all = all;
+        sort.sig = sig;
+      }
+      if (needSubmit && (!sort.submitMap || Date.now() - sort.submitAt > SUBMIT_TTL)) {
+        sort.submitMap = await loadSubmitMap(sort.all);
+        sort.submitAt = Date.now();
+      }
+      sort.loading = false;
+    } catch (e) {
+      sort.loading = false;
+      sort.error = (e && e.message) || '加载失败';
+      renderBar();
+      return;
+    }
+    // 加载期间页签或排序可能又变了：按最新状态决定要不要接管列表
+    if (!state.enabled || !root || !root.classList.contains('yts-route-task') || !isListFrame() || !isSortableTab() || state.sort === 'default') {
+      if (sort.owning) {
+        const now = taskState();
+        const nowSig = now ? sigOf(paramsOf(now)) : '';
+        if (sort.sig && nowSig && nowSig !== sort.sig) handBack();
+        else restorePlatform();
+      }
+      renderBar();
+      return;
+    }
+    // 刚取到新数据，无论之前是否接管过，都要按最新设置重新写回
+    applyPage();
+    renderBar();
+    enhanceSubmit();
+    // 加载期间切到了「提交时间」但提交时间还没拿到：再补一次
+    if (state.sort === 'submit' && !sort.submitMap) refreshSort(true);
+  }
+
+  /* ---------- 工具条 ---------- */
+  function buildBar() {
+    bar = doc.createElement('div');
+    bar.className = 'yts-filterbar';
+
+    const left = doc.createElement('div');
+    left.className = 'yts-left';
+
+    const chips = doc.createElement('div');
+    chips.className = 'yts-chips';
+    CHIPS.forEach((c) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'yts-chip';
+      b.dataset.key = c.key;
+      const t = doc.createElement('span');
+      t.textContent = c.label;
+      const n = doc.createElement('span');
+      n.className = 'yts-chip-n';
+      b.appendChild(t);
+      b.appendChild(n);
+      b.addEventListener('click', () => {
+        state.filter = c.key;
+        applyFilter();
+      });
+      chips.appendChild(b);
+    });
+    left.appendChild(chips);
+
+    const sortBox = doc.createElement('div');
+    sortBox.className = 'yts-sort';
+    const sortLabel = doc.createElement('span');
+    sortLabel.className = 'yts-sort-label';
+    sortLabel.textContent = '排序';
+    sortBox.appendChild(sortLabel);
+    SORTS.forEach((s) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'yts-seg';
+      b.dataset.key = s.key;
+      b.textContent = s.label;
+      b.addEventListener('click', () => setSort(s.key));
+      sortBox.appendChild(b);
+    });
+    const dir = doc.createElement('button');
+    dir.type = 'button';
+    dir.className = 'yts-dir';
+    dir.addEventListener('click', toggleDir);
+    sortBox.appendChild(dir);
+    left.appendChild(sortBox);
+
+    const right = doc.createElement('div');
+    right.className = 'yts-right';
+    const sum = doc.createElement('span');
+    sum.className = 'yts-bar-label';
+    right.appendChild(sum);
+
+    const pager = doc.createElement('div');
+    pager.className = 'yts-pager';
+    const prev = doc.createElement('button');
+    prev.type = 'button';
+    prev.className = 'yts-page-btn';
+    prev.textContent = '‹';
+    prev.setAttribute('aria-label', '上一页');
+    const numEl = doc.createElement('span');
+    numEl.className = 'yts-page-n';
+    const next = doc.createElement('button');
+    next.type = 'button';
+    next.className = 'yts-page-btn';
+    next.textContent = '›';
+    next.setAttribute('aria-label', '下一页');
+    prev.addEventListener('click', () => gotoPage(state.page - 1));
+    next.addEventListener('click', () => gotoPage(state.page + 1));
+    pager.appendChild(prev);
+    pager.appendChild(numEl);
+    pager.appendChild(next);
+    right.appendChild(pager);
+
+    const dark = doc.createElement('button');
+    dark.type = 'button';
+    dark.className = 'yts-dark-toggle';
+    dark.setAttribute('role', 'switch');
+    const darkLabel = doc.createElement('span');
+    darkLabel.textContent = '深色';
+    const sw = doc.createElement('span');
+    sw.className = 'yts-switch';
+    dark.appendChild(darkLabel);
+    dark.appendChild(sw);
+    dark.addEventListener('click', toggleDark);
+    right.appendChild(dark);
+
+    bar.appendChild(left);
+    bar.appendChild(right);
+    doc.body.appendChild(bar);
+    parts = { chips: chips, sortBox: sortBox, dir: dir, sum: sum, pager: pager, prev: prev, next: next, num: numEl, dark: dark };
+  }
+
+  function setSort(key) {
+    // 上次加载失败时，再点一次同一个排序键可以重试
+    if (state.sort === key && !sort.error) return;
+    state.sort = key;
+    state.page = 1;
+    writeSettings();
+    refreshSort(true);
+  }
+
+  function toggleDir() {
+    state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+    state.page = 1;
+    writeSettings();
+    refreshSort(true);
+  }
+
+  function gotoPage(n) {
+    if (n < 1 || n > sort.pages || n === state.page) return;
+    state.page = n;
+    refreshSort(true);
+  }
+
+  function platformTotal() {
+    const st = taskState();
+    return (st && Number(st.total)) || 0;
+  }
+
+  function renderBar() {
+    if (!bar || !parts) return;
+    const todo = isTodoTab();
+    const sortableTab = isSortableTab();
+    if (parts.chips.hidden !== !todo) parts.chips.hidden = !todo;
+    if (parts.sortBox.hidden !== !sortableTab) parts.sortBox.hidden = !sortableTab;
+
+    parts.sortBox.querySelectorAll('.yts-seg').forEach((b) => {
+      const on = b.dataset.key === state.sort;
+      if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
+    });
+    const showDir = state.sort !== 'default';
+    if (parts.dir.hidden !== !showDir) parts.dir.hidden = !showDir;
+    setText(parts.dir, state.sortDir === 'asc' ? '↑ 最早在前' : '↓ 最新在前');
+
+    const darkOn = !!state.dark;
+    if (parts.dark.getAttribute('aria-checked') !== String(darkOn)) {
+      parts.dark.setAttribute('aria-checked', String(darkOn));
+    }
+    const darkTip = themeTip();
+    if (parts.dark.title !== darkTip) parts.dark.title = darkTip;
+
+    let label = '';
+    let showPager = false;
+    if (!todo && sortableTab) {
+      if (!bridge.snap && state.sort !== 'default') {
+        // 桥没起来（浏览器太旧不支持 world: "MAIN"，或页面数据还没到）
+        label = Date.now() - bootAt < 8000 ? '正在读取页面数据…' : '排序不可用：读不到页面数据';
+      } else if (sort.loading) {
+        label = '正在加载全部任务…';
+      } else if (sort.error) {
+        label = '排序失败：' + sort.error;
+      } else if (state.sort === 'default') {
+        label = platformTotal() ? '共 ' + platformTotal() + ' 项' : '';
+      } else {
+        const name = (SORTS.find((s) => s.key === state.sort) || {}).label || '';
+        label = '共 ' + sort.total + ' 项 · 按' + name + (state.sortDir === 'asc' ? '从早到晚' : '从新到旧');
+        if (sort.missing) label += ' · ' + sort.missing + ' 项没有提交时间，排在最后';
+        showPager = sort.pages > 1;
+      }
+      setText(parts.sum, label);
+    }
+    if (parts.pager.hidden !== !showPager) parts.pager.hidden = !showPager;
+    if (showPager) {
+      setText(parts.num, state.page + ' / ' + sort.pages);
+      const prevOff = state.page <= 1;
+      const nextOff = state.page >= sort.pages;
+      if (parts.prev.disabled !== prevOff) parts.prev.disabled = prevOff;
+      if (parts.next.disabled !== nextOff) parts.next.disabled = nextOff;
+    }
+  }
+
+  function ensureBar() {
+    const head = doc.querySelector(HEAD);
+    if (!head) {
+      if (bar) { bar.remove(); bar = null; parts = null; }
+      if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+      root.classList.remove('yts-has-bar');
+      root.style.setProperty('--yts-bar-h', '0px');
+      return;
+    }
+    if (!bar || !bar.isConnected) buildBar();
+    if (!emptyEl || !emptyEl.isConnected) {
+      emptyEl = doc.createElement('div');
+      emptyEl.className = 'yts-empty';
+      emptyEl.textContent = '这个筛选下没有任务';
+      emptyEl.hidden = true;
+      doc.body.appendChild(emptyEl);
+    }
+    root.classList.add('yts-has-bar');
+    layoutBar();
+    if (!isTodoTab()) {
+      // 筛选只对「待完成」有意义
+      state.filter = 'all';
+      if (root.dataset.ytsFilter && root.dataset.ytsFilter !== 'all') root.dataset.ytsFilter = 'all';
+      if (emptyEl) emptyEl.hidden = true;
+    }
+  }
+
+  function layoutBar() {
+    const head = doc.querySelector(HEAD);
+    if (!head || !bar) return;
+    const top = Math.round(head.getBoundingClientRect().bottom);
+    bar.style.top = top + 'px';
+    root.style.setProperty('--yts-bar-top', top + 'px');
+    root.style.setProperty('--yts-bar-h', bar.offsetHeight + 'px');
+  }
+
+  function applyFilter() {
+    const key = state.filter;
+    if (root.dataset.ytsFilter !== key) root.dataset.ytsFilter = key;
+    const counts = { all: 0, today: 0, tomorrow: 0, week: 0, overdue: 0 };
+    let shown = 0;
+    const groups = doc.querySelectorAll(GROUP);
+
+    if (!groups.length) {
+      doc.querySelectorAll(CARD).forEach((box) => box.classList.remove('yts-hidden'));
+    }
+
+    groups.forEach((group) => {
+      let n = 0;
+      group.querySelectorAll(CARD).forEach((box) => {
+        const b = box.dataset.ytsBucket || 'none';
+        counts.all += 1;
+        if (b !== 'none') {
+          counts[b] = (counts[b] || 0) + 1;
+          if (b === 'today' || b === 'tomorrow') counts.week += 1; /* week 桶已经由上一行计过，再加会翻倍 */
+        }
+        const show = key === 'all'
+          ? true
+          : key === 'week'
+            ? (b === 'today' || b === 'tomorrow' || b === 'week')
+            : b === key;
+        box.classList.toggle('yts-hidden', !show);
+        if (show) n += 1;
+      });
+      group.classList.toggle('yts-hidden', n === 0);
+      const span = group.querySelector(':scope > [class*="title___"] > span');
+      if (span) {
+        if (span.dataset.ytsRaw === undefined) span.dataset.ytsRaw = span.textContent;
+        const m = /\d+/.exec(span.dataset.ytsRaw);
+        setData(span, 'ytsCount', key === 'all' ? (m ? m[0] : '') : String(n));
+      }
+      shown += n;
+    });
+
+    if (bar) {
+      bar.querySelectorAll('.yts-chip').forEach((b) => {
+        const k = b.dataset.key;
+        b.setAttribute('aria-pressed', String(k === key));
+        const n = b.querySelector('.yts-chip-n');
+        setText(n, String(counts[k] || 0));
+      });
+      const sum = bar.querySelector('.yts-bar-label');
+      setText(sum, key === 'all' ? '共 ' + counts.all + ' 项' : '显示 ' + shown + ' / ' + counts.all + ' 项');
+    }
+    if (emptyEl) emptyEl.hidden = !(key !== 'all' && shown === 0);
+  }
+
+  /* ---------- 关闭 / 离开列表时清理追加的节点 ---------- */
+  function teardown(keepFab) {
+    if (sort.owning) {
+      if (onTaskRoute()) restorePlatform();
+      else {
+        sort.owning = false;
+        sort.ours = null;
+      }
+    }
+    sort.all = null;
+    sort.sig = '';
+    sort.submitMap = null;
+    sort.submitAt = 0;
+    sort.loading = false;
+    sort.error = '';
+    sort.total = 0;
+    sort.pages = 1;
+    sort.missing = 0;
+    if (!keepFab) removeFab();
+
+    const dirty = bar || doc.querySelector('.yts-due, .yts-filterbar, .yts-empty, .yts-submit, .yts-hidden, [data-yts-level], [data-yts-count]');
+    if (!dirty) return;
+    if (bar) { bar.remove(); bar = null; parts = null; }
+    if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+    root.classList.remove('yts-has-bar', 'yts-own');
+    root.style.removeProperty('--yts-bar-top');
+    root.style.removeProperty('--yts-bar-h');
+    doc.querySelectorAll('.yts-due, .yts-submit').forEach((n) => n.remove());
+    doc.querySelectorAll('.yts-hidden').forEach((n) => n.classList.remove('yts-hidden'));
+    doc.querySelectorAll('[data-yts-level], [data-yts-bucket]').forEach((n) => {
+      delete n.dataset.ytsLevel;
+      delete n.dataset.ytsBucket;
+    });
+    doc.querySelectorAll('[data-yts-count], [data-yts-raw]').forEach((n) => {
+      delete n.dataset.ytsCount;
+      delete n.dataset.ytsRaw;
+    });
+    state.filter = 'all';
+    state.page = 1;
+    if (root.dataset.ytsFilter !== 'all') root.dataset.ytsFilter = 'all';
+  }
+
+  /* ---------- 深色模式：把「暗字压暗底」的元素提亮 ---------- */
+  // 平台在很多页面把正文颜色写死成深蓝（rgb(1,17,61)），深色模式下整屏看不见。
+  // 这里按色相把暗色文字映射到深色模式的对应颜色：灰阶→正文灰，蓝紫→强调色，
+  // 红 / 绿 / 橙保留语义。只处理「祖先链上没有浅色底、没有背景图」的元素，
+  // 图片、渐变、白卡里的字一律不动；校历那一页走整块反相，也不参与。
+  const INK_SKIP = { schoolcal: 1 };
+  const INK_TAGS = { SCRIPT: 1, STYLE: 1, SVG: 1, PATH: 1, IMG: 1, CANVAS: 1, IFRAME: 1, NOSCRIPT: 1 };
+  let inkTimer = 0;
+
+  function lumOf(rgb) {
+    return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+  }
+
+  function alphaOf(str) {
+    const m = /rgba?\(([^)]+)\)/.exec(str || '');
+    if (!m) return 1;
+    const p = m[1].split(',');
+    return p.length > 3 ? parseFloat(p[3]) : 1;
+  }
+
+  function hasLightBackdrop(el) {
+    let n = el;
+    for (let i = 0; i < 20 && n && n.nodeType === 1; i++) {
+      const cs = getComputedStyle(n);
+      const rgb = parseRgb(cs.backgroundColor);
+      if (rgb && alphaOf(cs.backgroundColor) > 0.4 && lumOf(rgb) > 0.6) return true;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
+      n = n.parentElement;
+    }
+    return false;
+  }
+
+  function inkTokenFor(rgb) {
+    const r = rgb[0] / 255;
+    const g = rgb[1] / 255;
+    const b = rgb[2] / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const d = max - min;
+    const l = (max + min) / 2;
+    const s = d / (1 - Math.abs(2 * l - 1) || 1);
+    const L = lumOf(rgb);
+    if (s < 0.18) return L < 0.18 ? 'text' : 'text2';
+    let h;
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h = Math.round(h * 60);
+    if (h < 0) h += 360;
+    // 平台默认正文色是很暗的深蓝（rgb(1,17,61)），按正文处理；
+    // 中等亮度的蓝紫才是链接 / 强调色
+    if (h >= 200 && h <= 290) return L < 0.15 ? 'text' : 'accent';
+    if (h > 90 && h < 175) return 'green';
+    if (h <= 45 || h >= 330) return 'red';
+    if (h <= 90) return 'amber';
+    return 'text';
+  }
+
+  function fixInk() {
+    inkTimer = 0;
+    if (!root || !state.enabled || !state.dark || !doc.body) return;
+    const route = routeOf();
+    if (!route || BESPOKE[route] || INK_SKIP[route]) return;
+    const els = doc.body.querySelectorAll('*');
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      if (el.dataset.ytsInk || INK_TAGS[el.tagName]) continue;
+      // 输入框的字是 value，不是文本节点，也要看
+      let hasText = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
+      if (!hasText) {
+        for (let k = 0; k < el.childNodes.length; k++) {
+          const n = el.childNodes[k];
+          if (n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) { hasText = true; break; }
+        }
+      }
+      if (!hasText) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
+      const rgb = parseRgb(cs.color);
+      if (!rgb || lumOf(rgb) > 0.34) continue;
+      if (hasLightBackdrop(el)) continue;
+      el.dataset.ytsInk = inkTokenFor(rgb);
+    }
+  }
+
+  function scheduleInk() {
+    if (inkTimer) return;
+    inkTimer = setTimeout(fixInk, 400);
+  }
+
+  function clearInk() {
+    if (inkTimer) { clearTimeout(inkTimer); inkTimer = 0; }
+    doc.querySelectorAll('[data-yts-ink]').forEach((el) => { delete el.dataset.ytsInk; });
+  }
+
+  /* ---------- 页面内的深色开关 ---------- */
+  // 点一下就是显式选择：离开「跟随系统」，固定成当前相反的那一档
+  function toggleDark() {
+    state.theme = state.dark ? 'light' : 'dark';
+    state.dark = !state.dark;
+    applySettings();
+    writeSettings();
+  }
+
+  /* ---------- 用户弹层里的「插件设置」入口 ---------- */
+  const ICON_GEAR = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>';
+
+  function openOptions() {
+    if (hasExt && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'yts-open-options' });
+    }
+  }
+
+  function popoverParts() {
+    const pop = doc.querySelector('[class*="PcParentStudentLayout_userPopoverMenu-"]');
+    if (!pop) return null;
+    return {
+      pop: pop,
+      row: pop.querySelector('.yts-pop-row'),
+      title: pop.querySelector('.yts-pop-title'),
+      divider: pop.querySelector('.yts-pop-divider'),
+    };
+  }
+
+  function removePopoverRow() {
+    const p = popoverParts();
+    if (!p) return;
+    [p.row, p.title, p.divider].forEach((el) => { if (el) el.remove(); });
+  }
+
+  // 平台弹层是 React 渲染的，每次开关都可能重建，所以每次调度都补一次
+  function ensurePopoverRow() {
+    if (!isTop || !doc.body) return;
+    const p = popoverParts();
+    if (!p) return;
+    if (p.row) {
+      const v = p.row.querySelector('[class*="PcParentStudentLayout_userPopoverActionValue-"]');
+      if (v && v.textContent !== themeLabel()) v.textContent = themeLabel();
+      return;
+    }
+    const rows = p.pop.querySelectorAll('[class*="PcParentStudentLayout_userPopoverAction-"]');
+    if (rows.length < 2) return;
+
+    // 借「语言」那一行的结构（左边图标 + 标签，右边一个值），样式和平台完全一致
+    const src = p.pop.querySelector('[class*="PcParentStudentLayout_userPopoverActionWithValue-"]') || rows[0];
+    const row = src.cloneNode(true);
+    row.classList.add('yts-pop-row');
+    row.removeAttribute('id');
+    const icon = row.querySelector('i');
+    if (icon) {
+      icon.setAttribute('aria-label', 'icon: setting');
+      icon.innerHTML = ICON_GEAR;
+    }
+    const label = row.querySelector('[class*="PcParentStudentLayout_userPopoverActionLabel-"]');
+    if (label) label.textContent = '插件设置';
+    const value = row.querySelector('[class*="PcParentStudentLayout_userPopoverActionValue-"]');
+    if (value) value.textContent = themeLabel();
+    row.addEventListener('click', openOptions);
+
+    const anchor = p.pop.querySelector('[class*="PcParentStudentLayout_userPopoverLogoutAction-"]');
+    const dividerSrc = p.pop.querySelector('[class*="PcParentStudentLayout_userPopoverDivider-"]');
+    const titleSrc = p.pop.querySelector('[class*="PcParentStudentLayout_userPopoverSectionTitle-"]');
+    if (dividerSrc) {
+      const d = dividerSrc.cloneNode(true);
+      d.classList.add('yts-pop-divider');
+      p.pop.insertBefore(d, anchor);
+    }
+    if (titleSrc) {
+      const t = titleSrc.cloneNode(true);
+      t.classList.add('yts-pop-title');
+      t.textContent = '云谷任务 · 换肤';
+      p.pop.insertBefore(t, anchor);
+    }
+    p.pop.insertBefore(row, anchor);
+  }
+
+  /* ---------- 学情总览（#/studentCourse）：把课程成绩明细列出来 ---------- */
+  // 平台把「我的成绩 / 最高分 / 平均分 / 最低分 / 中位数」用 RSA 密文下发（服务端私钥加密，
+  // 响应里每门课带一个公钥），页面自己解密后画成 canvas 雷达图，而且那个图没配 tooltip，
+  // 所以界面上读不到数值。这里把页面自己那次 /api/listLearningOverview 的响应接过来
+  // （bridge.js 转发，不额外发请求），用同一个算法解密，再在内容区最前面追加一张表。
+  const XQ_FIELDS = ['radarMapScore', 'totalScore', 'maximumCourseScore', 'courseAverage', 'minimumCourseScore', 'medianScore'];
+  const xq = {
+    rows: null, // 解密后的课程数组
+    sig: '', // 已经画到面板上的那份数据的签名
+    panel: null,
+    asked: false,
+    collapsed: false,
+    note: '',
+  };
+
+  function xqEl(tag, cls, text) {
+    const el = doc.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = text;
+    return el;
+  }
+
+  function xqNum(v) {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  // 读一个 DER TLV，返回 [内容起点, 内容终点]
+  function xqDer(b, i) {
+    let n = b[i + 1];
+    let c = i + 2;
+    if (n & 128) {
+      const k = n & 127;
+      n = 0;
+      for (let x = 0; x < k; x++) n = n * 256 + b[c + x];
+      c += k;
+    }
+    return [c, c + n];
+  }
+
+  function xqB64(s) {
+    const bin = atob(String(s).replace(/-----[^-]+-----/g, '').replace(/\s/g, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function xqHex(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, '0');
+    return s;
+  }
+
+  function xqModPow(base, exp, mod) {
+    let r = 1n;
+    let b = base % mod;
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) r = (r * b) % mod;
+      b = (b * b) % mod;
+      e >>= 1n;
+    }
+    return r;
+  }
+
+  // m = c^e mod n，再去掉 PKCS#1 padding —— 和页面 bundle 里的 rsaPublicDecrypt 同一套
+  function xqDecrypt(cipher, key) {
+    try {
+      const b = xqB64(key);
+      const s1 = xqDer(b, 0)[0];
+      const e2 = xqDer(b, s1)[1];
+      const bit = xqDer(b, e2);
+      const inner = b.slice(bit[0] + 1, bit[1]);
+      const i1 = xqDer(inner, 0)[0];
+      const nT = xqDer(inner, i1);
+      const eT = xqDer(inner, nT[1]);
+      const n = BigInt('0x' + xqHex(inner.slice(nT[0], nT[1])));
+      const e = BigInt('0x' + xqHex(inner.slice(eT[0], eT[1])));
+      const m = xqModPow(BigInt('0x' + xqHex(xqB64(cipher))), e, n);
+      let h = m.toString(16);
+      if (h.length % 2) h = '0' + h;
+      h = h.padStart(Math.ceil(n.toString(2).length / 8) * 2, '0');
+      let d = new Uint8Array(h.length / 2);
+      for (let i = 0; i < d.length; i++) d[i] = parseInt(h.substr(i * 2, 2), 16);
+      if (d.length > 2 && d[0] === 0 && (d[1] === 1 || d[1] === 2)) {
+        const z = d.indexOf(0, 2);
+        if (z > -1) d = d.slice(z + 1);
+      }
+      return new TextDecoder('utf-8').decode(d);
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function xqDecryptAll(list) {
+    const out = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const row = Object.assign({}, item);
+      if (item.key) {
+        for (const f of XQ_FIELDS) {
+          if (item[f]) row[f] = xqDecrypt(item[f], item.key);
+        }
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  function xqOnData(payload) {
+    let list = null;
+    try {
+      const j = JSON.parse(payload && payload.body ? payload.body : '');
+      list = j && j.content;
+    } catch (e) {
+      list = null;
+    }
+    if (!Array.isArray(list)) return;
+    xq.rows = xqDecryptAll(list);
+    xq.sig = ''; // 让下一次调度重画
+    schedule();
+  }
+
+  // 正常情况下 bridge.js 会把页面自己的那次请求转过来；万一没收到（平台换了请求层、
+  // 或者这个 frame 里没有桥），4 秒后按同样的参数自己取一次。
+  function xqAsk() {
+    setTimeout(() => {
+      if (xq.rows || !state.enabled || routeOf() !== 'academic') return;
+      xqFetchSelf();
+    }, 4000);
+  }
+
+  function xqFetchSelf() {
+    if (!isTop) return;
+    const j = (u) => fetch(u, { credentials: 'include' }).then((r) => r.json());
+    Promise.resolve()
+      .then(() => j('/api/currentUser'))
+      .then((me) => {
+        const uid = me && me.content && me.content.userId;
+        if (!uid) throw new Error('no user');
+        return j('/api/listYearAndSemester').then((sem) => {
+          const all = (sem && sem.content) || [];
+          const cur = all.find((s) => s.ifCurrentSemester) || all[0];
+          if (!cur) throw new Error('no semester');
+          const url = '/api/listLearningOverview?semesterId=' + cur.id + '&identityType=2&studentUserId=' + uid;
+          return j(url).then((res) => ({ url: url, body: JSON.stringify(res) }));
+        });
+      })
+      .then((p) => {
+        xq.note = '（本次数据由插件自己请求了一次接口）';
+        xqOnData(p);
+      })
+      .catch(() => {
+        xq.note = '读取失败：既没接到页面自己的请求，自己请求也没成功。';
+        xq.sig = '';
+        schedule();
+      });
+  }
+
+  function xqSemLabel() {
+    // 优先用页面上那个学期下拉显示的文字（跟着界面语言走）
+    try {
+      const area = doc.querySelector('[class*="index_leftArea"]');
+      if (area) {
+        const els = area.querySelectorAll('*');
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i];
+          if (el.children.length) continue;
+          const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
+          if (t && t.length <= 30 && /学期|Semester/.test(t)) return t;
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+    const first = xq.rows && xq.rows[0];
+    return first && first.semesterName ? first.semesterName : '';
+  }
+
+  function xqCsv() {
+    const head = ['课程', '我的成绩', '满分', '课程最高分', '课程平均分', '课程最低分', '中位数', '超越同龄人', '等级', '难度系数', '出勤率', '任务提交率', '任务准时提交率', '高光时刻'];
+    const esc = (v) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const lines = [head.join(',')];
+    for (const r of xq.rows || []) {
+      lines.push([
+        r.courseName, r.radarMapScore, r.totalScore, r.maximumCourseScore, r.courseAverage,
+        r.minimumCourseScore, r.medianScore, r.gradeRank, r.courseScoreLevel, r.difficultyFactor,
+        r.attendanceRate, r.taskSubmissionRate, r.punctualitySubmissionRate,
+        r.highlightNum === null || r.highlightNum === undefined ? '' : r.highlightNum,
+      ].map(esc).join(','));
+    }
+    return '\ufeff' + lines.join('\r\n');
+  }
+
+  function xqCopyFallback(text, done) {
+    try {
+      const ta = doc.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      doc.body.appendChild(ta);
+      ta.select();
+      const ok = doc.execCommand('copy');
+      ta.remove();
+      done(!!ok);
+    } catch (e) {
+      done(false);
+    }
+  }
+
+  function xqCopy(btn) {
+    const text = xqCsv();
+    const done = (ok) => {
+      if (!btn) return;
+      const old = btn.textContent;
+      btn.textContent = ok ? '已复制' : '复制失败';
+      setTimeout(() => { btn.textContent = old; }, 1600);
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => done(true), () => xqCopyFallback(text, done));
+        return;
+      }
+    } catch (e) { /* 落到兜底 */ }
+    xqCopyFallback(text, done);
+  }
+
+  function xqPaint() {
+    const p = xq.panel;
+    if (!p) return;
+    p.textContent = '';
+    p.classList.toggle('yts-xq-collapsed', !!xq.collapsed);
+
+    const head = xqEl('div', 'yts-xq-head');
+    const title = xqEl('div', 'yts-xq-title');
+    title.appendChild(xqEl('span', 'yts-xq-h', '学情数据'));
+    title.appendChild(xqEl('span', 'yts-xq-sub', xq.rows ? '课程成绩明细 · 满分 100 · 实时' : '正在读取…'));
+    head.appendChild(title);
+
+    const acts = xqEl('div', 'yts-xq-actions');
+    const sem = xqSemLabel();
+    if (sem) acts.appendChild(xqEl('span', 'yts-xq-sem', sem));
+    if (xq.rows) {
+      const copy = xqEl('button', 'yts-xq-btn', '复制 CSV');
+      copy.type = 'button';
+      copy.dataset.act = 'copy';
+      acts.appendChild(copy);
+    }
+    const tog = xqEl('button', 'yts-xq-btn', xq.collapsed ? '展开' : '收起');
+    tog.type = 'button';
+    tog.dataset.act = 'toggle';
+    acts.appendChild(tog);
+    head.appendChild(acts);
+    p.appendChild(head);
+
+    const body = xqEl('div', 'yts-xq-body');
+    if (!xq.rows) {
+      body.appendChild(xqEl('p', 'yts-xq-note', xq.note || '正在读取页面自己的学情数据…'));
+      p.appendChild(body);
+      return;
+    }
+
+    const table = xqEl('table', 'yts-xq-table');
+    const thead = xqEl('thead');
+    const hr = xqEl('tr');
+    ['课程', '我的成绩', '最高分', '平均分', '最低分', '中位数', '超越同龄人', '等级'].forEach((t) => {
+      hr.appendChild(xqEl('th', '', t));
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = xqEl('tbody');
+    for (const r of xq.rows) {
+      const tr = xqEl('tr');
+      const me = xqNum(r.radarMapScore);
+      const max = xqNum(r.maximumCourseScore);
+      const avg = xqNum(r.courseAverage);
+
+      const tdName = xqEl('td');
+      tdName.appendChild(xqEl('span', 'yts-xq-name', r.courseName || '—'));
+      if (r.difficultyFactor) tdName.appendChild(xqEl('span', 'yts-xq-diff', r.difficultyFactor));
+      tr.appendChild(tdName);
+
+      const tdMe = xqEl('td');
+      if (me === null) {
+        tdMe.appendChild(xqEl('span', 'yts-xq-none', '暂无成绩'));
+      } else {
+        tdMe.appendChild(xqEl('span', 'yts-xq-me', String(r.radarMapScore)));
+        if (avg !== null) {
+          const d = me - avg;
+          tdMe.appendChild(xqEl('span', 'yts-xq-delta ' + (d >= 0 ? 'yts-xq-up' : 'yts-xq-down'), (d >= 0 ? '+' : '') + d.toFixed(2)));
+        }
+        // 只有真有分差的时候才叫「全班最高」：外部课全班一个分（最高 = 平均）时不算
+        if (max !== null && avg !== null && Math.abs(me - max) < 1e-9 && Math.abs(max - avg) > 1e-9) {
+          tdMe.appendChild(xqEl('span', 'yts-xq-tag', '全班最高'));
+        }
+      }
+      tr.appendChild(tdMe);
+
+      ['maximumCourseScore', 'courseAverage', 'minimumCourseScore', 'medianScore'].forEach((f) => {
+        tr.appendChild(xqEl('td', '', xqNum(r[f]) === null ? '—' : String(r[f])));
+      });
+
+      const tdRank = xqEl('td');
+      const rank = xqNum(r.gradeRank);
+      if (rank === null) {
+        tdRank.appendChild(xqEl('span', 'yts-xq-none', '—'));
+      } else {
+        tdRank.appendChild(xqEl('span', 'yts-xq-rank', String(r.gradeRank)));
+        const bar = xqEl('i', 'yts-xq-bar');
+        const fill = xqEl('b');
+        fill.style.width = Math.max(0, Math.min(100, rank)) + '%';
+        bar.appendChild(fill);
+        tdRank.appendChild(bar);
+      }
+      tr.appendChild(tdRank);
+
+      tr.appendChild(xqEl('td', 'yts-xq-lv', r.courseScoreLevel || '—'));
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    body.appendChild(table);
+
+    const note = xqEl('p', 'yts-xq-note');
+    note.textContent =
+      '雷达图上的三条线就是「最高分 / 平均分 / 我的成绩」除以满分；那个图没有配 tooltip，所以平时悬停也看不到数值。' +
+      (xq.note ? ' ' + xq.note : '');
+    body.appendChild(note);
+    p.appendChild(body);
+  }
+
+  function xqRemove() {
+    if (xq.panel && xq.panel.parentNode) xq.panel.parentNode.removeChild(xq.panel);
+    xq.panel = null;
+    xq.sig = '';
+  }
+
+  function xqEnsure() {
+    if (!state.enabled || routeOf() !== 'academic' || !doc.body) {
+      xqRemove();
+      return;
+    }
+    const host = doc.querySelector('[class*="academicOverview_overviewMain"]');
+    if (!host) return; // 页面还没渲染出容器，等下一次调度
+    if (!xq.panel || !xq.panel.isConnected || xq.panel.parentNode !== host) {
+      xq.panel = xqEl('section', 'yts-xq');
+      xq.panel.setAttribute('data-yts', 'xq');
+      xq.panel.addEventListener('click', (e) => {
+        const t = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+        if (!t) return;
+        const act = t.dataset.act;
+        if (act === 'toggle') {
+          xq.collapsed = !xq.collapsed;
+          if (xq.panel) xq.panel.classList.toggle('yts-xq-collapsed', xq.collapsed);
+          t.textContent = xq.collapsed ? '展开' : '收起';
+        } else if (act === 'copy') {
+          xqCopy(t);
+        }
+      });
+      // 固定放在内容区最前面（雷达图之上）：打开页面第一眼就是具体数值，
+      // 不用先滚过那张很高的 canvas
+      host.insertBefore(xq.panel, host.firstChild || null);
+      xq.sig = '';
+    } else if (host.firstChild !== xq.panel) {
+      // React 重排过容器里的节点：把面板挪回最前面，位置不随重渲染飘
+      host.insertBefore(xq.panel, host.firstChild || null);
+    }
+    const sig = xq.rows
+      ? JSON.stringify(xq.rows.map((r) => [r.courseId, r.radarMapScore, r.maximumCourseScore, r.courseAverage, r.gradeRank]))
+      : 'loading';
+    if (sig !== xq.sig) {
+      xq.sig = sig;
+      xqPaint();
+    }
+    if (!xq.rows && !xq.asked) {
+      xq.asked = true;
+      xqAsk();
+    }
+  }
+
+  /* ---------- 通知徽标：已读后立刻把未读数对上 ---------- */
+  // 左下角通知按钮上的徽标读的是 dva store 里的 user.unreadTotal，而它只在外层布局挂载时
+  // 拉一次；站内信页面标记已读走的是新版 stationNoticeService，只改自己的 state，不回写
+  // store —— 于是「已读」之后红点还在，得刷新整个页面才消失。
+  // 这里在捕获到「已读 / 全部已读」请求后，让平台自己重新拉一次未读数（徽标由 React 重渲染）。
+  const notice = { timer: 0, known: null, lastAsk: 0, busy: false };
+
+  function noticeBadge() {
+    const btn = doc.querySelector('button[class*="noticeNavButton"]');
+    return btn ? btn.querySelector('span[class*="navButtonBadge"]') : null;
+  }
+
+  function noticeApply(n) {
+    const b = noticeBadge();
+    if (!b) return;
+    if (n <= 0) {
+      b.classList.add('yts-notice-zero');
+      return;
+    }
+    b.classList.remove('yts-notice-zero');
+    const t = String(n);
+    if ((b.textContent || '').trim() !== t) b.textContent = t;
+  }
+
+  // 对账：以 /api/messageCenter/count 的真实未读数为准，再修正徽标。
+  // 平台自己的 action 失败（接口回「请刷新！」）时也能修好；外层布局拿不到 store 时这是主路径。
+  async function noticeSync() {
+    if (!state.enabled || notice.busy) return;
+    notice.busy = true;
+    notice.lastAsk = Date.now();
+    let n = null;
+    try {
+      const res = await fetch('/api/messageCenter/count', { credentials: 'include', headers: { domain: 'task' } });
+      if (res.ok) {
+        const j = await res.json();
+        const c = (j && j.content) || {};
+        n = Number(c.unreadTotal) || 0;
+      }
+    } catch (e) {
+      n = null;
+    }
+    notice.busy = false;
+    if (n === null) return;
+    notice.known = n;
+    noticeApply(n);
+    schedule();
+  }
+
+  // 安排一次对账；8 秒内不重复发请求（徽标停在错数字上的那几秒不会去碰它）
+  function noticeAsk(force) {
+    if (notice.timer) return;
+    const wait = force ? 0 : Math.max(0, 8000 - (Date.now() - notice.lastAsk));
+    notice.timer = setTimeout(() => {
+      notice.timer = 0;
+      noticeSync();
+    }, wait);
+  }
+
+  function noticeOnRead() {
+    try {
+      if (window.top && window.top !== window) {
+        // 已读发生在 iframe 里：顶层那个徽标不会自己更新，转给顶层处理
+        if (location.origin === 'https://task.yungu.org') {
+          window.top.postMessage({ yts: BRIDGE_TAG, dir: 'c2p', name: 'notice-read', payload: null }, '*');
+        }
+        return;
+      }
+    } catch (e) { /* 跨域时忽略 */ }
+    clearTimeout(notice.timer);
+    notice.timer = setTimeout(() => {
+      notice.timer = 0;
+      // 先让平台自己重新拉一次未读数（能拿到 store 时徽标由 React 自己更新），再自己对账
+      askPage('notice-refresh', null).then(() => {
+        setTimeout(() => {
+          notice.timer = 0;
+          noticeSync();
+        }, 900);
+      });
+    }, 180);
+  }
+
+  function noticeEnsure() {
+    if (!state.enabled) return;
+    const b = noticeBadge();
+    if (!b) return; // 平台自己认为没有未读，不动
+    const t = (b.textContent || '').trim();
+    if (notice.known !== null) {
+      if (notice.known <= 0) {
+        // 已按「未读 0」藏好；平台重渲染出新的徽标（没有我们的标记）时才会再对账
+        if (b.classList.contains('yts-notice-zero')) return;
+      } else if (t === String(notice.known)) {
+        if (b.classList.contains('yts-notice-zero')) b.classList.remove('yts-notice-zero');
+        return;
+      }
+    }
+    // 数字和最近一次对账对不上：可能是过期徽标，也可能是新消息 —— 先对账再动手，不误删
+    noticeAsk(false);
+  }
+
+  // 通知可能在另一个标签页里被读掉了：切回这个标签页时再核一次账（30 秒内不重复）
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState !== 'visible' || !state.enabled) return;
+    if (Date.now() - notice.lastAsk < 30000) return;
+    if (!noticeBadge()) return;
+    noticeAsk(true);
+  });
+
+  function noticeTeardown() {
+    notice.known = null;
+    notice.lastAsk = 0;
+    clearTimeout(notice.timer);
+    notice.timer = 0;
+    const els = doc.querySelectorAll('.yts-notice-zero');
+    for (let i = 0; i < els.length; i++) els[i].classList.remove('yts-notice-zero');
+  }
+
+  /* ---------- 调度 ---------- */
+  function run() {
+    timer = 0;
+    if (!root) return;
+    if (!state.enabled) {
+      teardown();
+      xqRemove();
+      removePopoverRow();
+      noticeTeardown();
+      return;
+    }
+    noticeEnsure();
+    ensurePopoverRow();
+    if (state.dark) scheduleInk();
+    const route = routeOf();
+    if (route !== 'task') {
+      // 其他页面：不要工具条和倒计时，只做这些页面自己的排版
+      // （keepFab：悬浮开关本来就该留在这些页面上，不要每次都拆掉重建）
+      teardown(true);
+      if (!doc.body) return;
+      if (route === 'detail') markAccents(doc.querySelector('.student-task-rich-text'));
+      else if (route === 'insights') markAccents(doc.querySelector('[class*="detail_content-"]'));
+      xqEnsure();
+      ensureFab();
+      return;
+    }
+    if (!doc.body) return;
+    if (!bridge.snap) pingBridge();
+    ensureBar();
+    enhance();
+    if (isTodoTab()) applyFilter();
+    refreshSort(false);
+    renderBar();
+    enhanceSubmit();
+  }
+
+  // 用定时器而不是 requestAnimationFrame：iframe 不可见时 rAF 可能一直不触发
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(run, 60);
+  }
+
+  new MutationObserver(schedule).observe(doc, { childList: true, subtree: true, characterData: true });
+  window.addEventListener('hashchange', () => { syncRoute(); schedule(); });
+  window.addEventListener('resize', () => { if (bar) layoutBar(); });
+  setInterval(() => { syncSystem(); schedule(); }, 60000); // 倒计时随时间刷新 + 对一次系统外观的账
+
+  function boot() {
+    root = doc.documentElement;
+    if (!root) return;
+    root.classList.add(isTop ? 'yts-top' : 'yts-frame');
+    syncRoute();
+    // 先按默认的启用状态挂上，避免首屏闪烁；读到存储后再校正
+    root.classList.add('yts-on');
+    readSettings((s) => {
+      adopt(s);
+      applySettings();
+    });
+  }
+
+  if (root) boot();
+  else {
+    const wait = new MutationObserver(() => {
+      if (!doc.documentElement) return;
+      wait.disconnect();
+      boot();
+    });
+    wait.observe(doc, { childList: true });
+  }
+})();

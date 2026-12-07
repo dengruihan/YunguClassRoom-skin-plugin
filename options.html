@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设置 · 云谷任务 · 换肤</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="page-head">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="" width="32" height="32">
+      <div>
+        <h1>设置</h1>
+        <p class="sub">云谷任务 · 换肤 <span id="ver"></span></p>
+      </div>
+    </div>
+  </header>
+
+  <section class="card" id="account">
+    <div class="card-head">
+      <h2>账号</h2>
+      <span class="chip" id="loginState">检测中</span>
+    </div>
+    <div class="acct">
+      <span class="avatar-wrap">
+        <img class="avatar" id="avatar" alt="" hidden>
+        <span class="avatar-ph" id="avatarPh"></span>
+      </span>
+      <span class="acct-meta">
+        <b id="acctName">—</b>
+        <small id="acctSub">正在读取账号信息…</small>
+      </span>
+    </div>
+    <div class="acct-actions" id="acctActions" hidden>
+      <button class="btn" id="openSite" type="button">打开云谷课堂</button>
+    </div>
+    <div class="rows">
+      <button class="row" type="button" id="rowPortrait">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6"/></svg></span>
+        <span class="main"><b>头像设置</b><small>更换云谷课堂里的头像照片</small></span>
+        <span class="go" aria-hidden="true">›</span>
+      </button>
+      <button class="row" type="button" id="rowPsd">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3m-3 3 2.5 2.5M14 6l2.5 2.5"/></svg></span>
+        <span class="main"><b>密码重置</b><small>修改云谷课堂的登录密码</small></span>
+        <span class="go" aria-hidden="true">›</span>
+      </button>
+      <div class="row" id="rowLang">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/></svg></span>
+        <span class="main"><b>语言设置</b><small>云谷课堂界面语言，切换后已打开的页面会自动刷新</small></span>
+        <span class="seg" id="langSeg" role="group" aria-label="界面语言">
+          <button type="button" data-v="cn">中文</button>
+          <button type="button" data-v="en">English</button>
+        </span>
+      </div>
+      <button class="row danger" type="button" id="rowLogout">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg></span>
+        <span class="main"><b>退出登录</b><small id="logoutSub">退出当前云谷课堂账号</small></span>
+        <span class="go" aria-hidden="true">›</span>
+      </button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>外观</h2></div>
+    <div class="rows">
+      <label class="row" for="enabled">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg></span>
+        <span class="main"><b>启用换肤</b><small>关掉后云谷课堂完全恢复原样</small></span>
+        <input type="checkbox" class="switch" id="enabled">
+      </label>
+      <label class="row" for="splash">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="4"/></svg></span>
+        <span class="main"><b>启动动画</b><small>打开云谷课堂时播放 logo 动画，点一下或按 Esc 可跳过</small></span>
+        <input type="checkbox" class="switch" id="splash">
+      </label>
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <span class="main"><b>播放时机</b><small>只在打开云谷课堂（task.yungu.org）时播放</small></span>
+        <span class="seg" id="splashEverySeg" role="group" aria-label="播放时机">
+          <button type="button" data-v="always">每次打开</button>
+          <button type="button" data-v="daily">每天一次</button>
+          <button type="button" data-v="session">每次会话</button>
+        </span>
+      </div>
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg></span>
+        <span class="main"><b>预览启动动画</b><small>新开一个云谷课堂标签页，立刻播一遍</small></span>
+        <button class="btn" type="button" id="splashPreview">播放</button>
+      </div>
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></svg></span>
+        <span class="main"><b>深色模式</b><small id="themeHint">跟随系统时，切换系统外观会自动跟着变</small></span>
+        <span class="seg" id="themeSeg" role="group" aria-label="深色模式">
+          <button type="button" data-v="system">跟随系统</button>
+          <button type="button" data-v="light">浅色</button>
+          <button type="button" data-v="dark">深色</button>
+        </span>
+      </div>
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/></svg></span>
+        <span class="main"><b>已交任务排序</b><small>任务列表「已交 / 已归档」页签的默认排序</small></span>
+        <span class="seg" id="sortSeg" role="group" aria-label="已交任务排序">
+          <button type="button" data-v="default">默认</button>
+          <button type="button" data-v="submit">提交时间</button>
+          <button type="button" data-v="deadline">截止时间</button>
+          <button type="button" data-v="publish">发布时间</button>
+        </span>
+      </div>
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg></span>
+        <span class="main"><b>排序方向</b><small>按时间排序时，新的在前还是旧的在前</small></span>
+        <span class="seg" id="dirSeg" role="group" aria-label="排序方向">
+          <button type="button" data-v="desc">最新在前</button>
+          <button type="button" data-v="asc">最早在前</button>
+        </span>
+      </div>
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></span>
+        <span class="main"><b>恢复默认设置</b><small>把插件设置恢复成刚安装时的状态</small></span>
+        <button class="btn" id="reset" type="button">恢复默认</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>关于</h2></div>
+    <div class="about">
+      <p>这个插件只在你自己的浏览器里改云谷课堂的排版和配色：不发额外请求、不上传任何数据。账号相关的操作（头像、密码、语言、登出）都直接调用云谷课堂自己的页面和接口。</p>
+      <dl class="kv">
+        <div><dt>版本</dt><dd id="ver2">—</dd></div>
+        <div><dt>作用范围</dt><dd>task.yungu.org · evaluation.yungu.org · further-education.yungu.org</dd></div>
+      </dl>
+    </div>
+  </section>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h3 id="modalTitle">头像设置</h3>
+      <button type="button" class="icon-btn" id="modalClose" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="loading" id="modalLoading">正在加载…</div>
+      <iframe id="modalFrame" title="云谷课堂账号设置" hidden></iframe>
+      <div class="fallback" id="modalFallback" hidden>
+        <p>这个页面需要在云谷课堂的登录状态下打开。</p>
+        <button class="btn" id="modalOpenTab" type="button">在新标签页打开</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="hint" id="modalHint">改完直接关掉就行，账号信息会自动刷新。</span>
+      <button type="button" class="btn ghost" id="modalOpenTab2">在新标签页打开</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="options.js"></script>
+</body>
+</html>

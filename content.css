@@ -1,0 +1,1707 @@
+/*
+ * 云谷任务 · 换肤
+ * 只在 task.yungu.org 的「我的任务」列表（iframe 里的 umi 应用）生效。
+ *
+ * 开关类（都挂在 <html> 上）：
+ *   yts-on          启用换肤（关掉后本文件所有规则都不匹配）
+ *   yts-frame       当前文档是任务列表所在的 iframe
+ *   yts-top         当前文档是外层外壳
+ *   yts-route-task  当前路由是 #/task（任务列表）
+ *   yts-route-cal   当前路由是 #/taskCalendar（任务日历）
+ *   yts-route-insights  当前路由是 #/taskDetail（任务统计）
+ *   yts-route-detail    当前页面是 /classroom/student/tasks/<id>（任务详情）
+ *   yts-dark        深色模式
+ *
+ * 站点的类名带 CSS Modules 哈希后缀（studentCard___qFY2F），每次发版都会变，
+ * 所以一律用 [class*="xxx___"] 前缀匹配，不写死后缀。
+ */
+
+/* ---------- 关闭状态：追加的节点一律不显示 ---------- */
+.yts-due,
+.yts-submit,
+.yts-filterbar,
+.yts-empty,
+.yts-fab { display: none !important; }
+
+/* ---------- 设计变量 ---------- */
+html.yts-on {
+  --yts-bg: #f7f7f5;
+  --yts-surface: #ffffff;
+  --yts-hover: rgba(55, 53, 47, 0.055);
+  --yts-border: rgba(55, 53, 47, 0.09);
+  --yts-border-strong: rgba(55, 53, 47, 0.18);
+  --yts-text: #37352f;
+  --yts-text-2: rgba(55, 53, 47, 0.66);
+  --yts-text-3: rgba(55, 53, 47, 0.42);
+  --yts-accent: #2383e2;
+  --yts-accent-soft: rgba(35, 131, 226, 0.1);
+  --yts-green: #0f7b6c;
+  --yts-green-soft: rgba(15, 123, 108, 0.1);
+  --yts-red: #e5484d;
+  --yts-red-soft: rgba(229, 72, 77, 0.1);
+  --yts-orange: #f76b15;
+  --yts-orange-soft: rgba(247, 107, 21, 0.1);
+  --yts-amber: #b7791f;
+  --yts-amber-soft: rgba(217, 155, 38, 0.16);
+  --yts-shadow: 0 1px 2px rgba(15, 15, 15, 0.04);
+  --yts-shadow-hover: 0 6px 18px rgba(15, 15, 15, 0.07);
+  --yts-radius: 10px;
+  --yts-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+html.yts-on.yts-dark {
+  --yts-bg: #191919;
+  --yts-surface: #202020;
+  --yts-hover: rgba(255, 255, 255, 0.06);
+  --yts-border: rgba(255, 255, 255, 0.094);
+  --yts-border-strong: rgba(255, 255, 255, 0.18);
+  --yts-text: rgba(255, 255, 255, 0.92);
+  --yts-text-2: rgba(255, 255, 255, 0.62);
+  --yts-text-3: rgba(255, 255, 255, 0.4);
+  --yts-accent: #6aa9e9;
+  --yts-accent-soft: rgba(106, 169, 233, 0.16);
+  --yts-green: #4dab9a;
+  --yts-green-soft: rgba(77, 171, 154, 0.16);
+  --yts-red: #ff6b6f;
+  --yts-red-soft: rgba(255, 107, 111, 0.16);
+  --yts-orange: #ff9d5c;
+  --yts-orange-soft: rgba(255, 157, 92, 0.16);
+  --yts-amber: #f5c451;
+  --yts-amber-soft: rgba(245, 196, 81, 0.16);
+  --yts-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --yts-shadow-hover: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- 页面底色与字体 ---------- */
+html.yts-frame.yts-on.yts-route-task,
+html.yts-frame.yts-on.yts-route-task body,
+html.yts-frame.yts-on.yts-route-task [class*="task___"],
+html.yts-frame.yts-on.yts-route-task .ant-layout,
+html.yts-frame.yts-on.yts-route-task .ant-layout-content {
+  background: var(--yts-bg) !important;
+  color: var(--yts-text) !important;
+  font-family: var(--yts-font) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 顶部：页签 + 筛选 ---------- */
+html.yts-frame.yts-on.yts-route-task [class*="taskHead___"] {
+  background: transparent !important;
+  padding: 14px 20px 10px !important;
+  height: auto !important;
+  gap: 12px;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] {
+  display: flex !important;
+  align-items: center;
+  gap: 2px;
+  height: 38px !important;
+  padding: 3px !important;
+  background: var(--yts-hover) !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  height: 32px !important;
+  padding: 0 18px !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  line-height: 1 !important;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li:hover {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li[class*="active___"] {
+  background: var(--yts-surface) !important;
+  color: var(--yts-text) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.1), 0 0 0 1px var(--yts-border) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"],
+html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"] > div,
+html.yts-frame.yts-on.yts-route-task [class*="sortRule___"] {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  height: auto !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-radio-group {
+  display: flex;
+  align-items: center;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-radio-wrapper {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  margin-right: 0 !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-radio-inner {
+  background: transparent !important;
+  border-color: var(--yts-text-3) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-radio-checked .ant-radio-inner {
+  border-color: var(--yts-accent) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-radio-checked .ant-radio-inner::after {
+  background-color: var(--yts-accent) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-selection {
+  display: flex;
+  align-items: center;
+  height: 34px !important;
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-selection:hover {
+  border-color: var(--yts-border-strong) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-selection__rendered {
+  margin-left: 11px !important;
+  line-height: 32px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-arrow {
+  color: var(--yts-text-3) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="optionTxt___"] {
+  color: inherit !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-dropdown {
+  padding: 4px !important;
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--yts-shadow-hover) !important;
+  overflow: hidden;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-dropdown-menu {
+  background: transparent !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-dropdown-menu-item {
+  border-radius: 6px !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-dropdown-menu-item:hover,
+html.yts-frame.yts-on.yts-route-task .ant-select-dropdown-menu-item-active {
+  background: var(--yts-hover) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-select-dropdown-menu-item-selected {
+  background: var(--yts-accent-soft) !important;
+  color: var(--yts-accent) !important;
+  font-weight: 600 !important;
+}
+
+/* ---------- 列表容器 ---------- */
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
+  padding: 6px 28px 16px 20px !important;
+  scrollbar-width: thin;
+  scrollbar-color: var(--yts-border-strong) transparent;
+}
+
+/* 工具条是固定定位的，这里按它的高度给列表留出顶部空间（没有工具条时变量为 0） */
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
+  padding-top: calc(var(--yts-bar-h, 0px) + 6px) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar {
+  width: 8px;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar-thumb {
+  background: var(--yts-border-strong);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- 分组标题 ---------- */
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] {
+  margin-bottom: 22px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 8px 0 !important;
+  background: var(--yts-bg) !important;
+  color: var(--yts-text-3) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em;
+  line-height: 18px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] > span:not([data-yts-count]) {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--yts-hover) !important;
+  color: var(--yts-text-2) !important;
+  font-size: 0;
+  line-height: 0;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] > span::before {
+  content: attr(data-yts-count);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 卡片 ---------- */
+html.yts-frame.yts-on.yts-route-task [class*="PCBox___"] {
+  height: auto !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"] {
+  position: relative;
+  height: auto !important;
+  padding: 13px 18px !important;
+  margin-bottom: 8px !important;
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: var(--yts-radius) !important;
+  box-shadow: var(--yts-shadow) !important;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:hover {
+  border-color: var(--yts-border-strong) !important;
+  box-shadow: var(--yts-shadow-hover) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"][data-yts-level="overdue"] {
+  border-color: rgba(229, 72, 77, 0.4) !important;
+}
+
+html.yts-frame.yts-on .yts-hidden {
+  display: none !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="left___"] {
+  order: 1;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  margin: 0 !important;
+  overflow: hidden;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="title___"] {
+  height: auto !important;
+  margin: 0 0 5px !important;
+  color: var(--yts-text) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 22px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="desc___"] {
+  gap: 7px;
+  height: auto !important;
+  color: var(--yts-text-2) !important;
+  font-size: 12.5px !important;
+  line-height: 18px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="desc___"] i {
+  margin-right: 4px;
+  color: var(--yts-text-3) !important;
+  font-size: 12px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="courseName___"] {
+  flex: none !important;
+  width: auto !important;
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="line___"] {
+  flex: none;
+  width: 3px !important;
+  height: 3px !important;
+  border-radius: 50%;
+  background: var(--yts-text-3) !important;
+  opacity: 0.7;
+}
+
+/* 原来的时间轴是一张 base64 图片 + 布置日期 + 截止时间，这里改成右侧两行小字 */
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="center___"] {
+  order: 3;
+  display: flex !important;
+  align-items: center;
+  flex: none !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="center___"] > img {
+  display: none !important;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="c_right___"] {
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  text-align: right;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="time___"] {
+  height: auto !important;
+  margin: 0 0 2px !important;
+  color: var(--yts-text-3) !important;
+  font-size: 11px !important;
+  line-height: 15px !important;
+  white-space: nowrap;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="time___"]::before {
+  content: "布置 ";
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="deadTime___"] {
+  height: auto !important;
+  margin: 0 !important;
+  color: var(--yts-text-2) !important;
+  font-size: 12.5px !important;
+  line-height: 18px !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"],
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"] {
+  flex: none;
+  color: var(--yts-accent) !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"] {
+  order: 4;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"] {
+  order: 5;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="status___"] {
+  order: 6;
+  flex: none;
+  width: auto !important;
+  min-width: 52px;
+  height: 22px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  background: var(--yts-green-soft) !important;
+  color: var(--yts-green) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 22px !important;
+  text-align: center !important;
+  white-space: nowrap;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="status___"][class*="blue___"] {
+  background: var(--yts-accent-soft) !important;
+  color: var(--yts-accent) !important;
+}
+
+/* ---------- 倒计时 / 紧急度标记（JS 追加的节点） ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-due {
+  order: 2;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--yts-hover);
+  color: var(--yts-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-due::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+html.yts-frame.yts-on.yts-route-task [data-yts-level="overdue"] .yts-due,
+html.yts-frame.yts-on.yts-route-task [data-yts-level="critical"] .yts-due {
+  background: var(--yts-red-soft);
+  color: var(--yts-red);
+}
+
+html.yts-frame.yts-on.yts-route-task [data-yts-level="soon"] .yts-due {
+  background: var(--yts-orange-soft);
+  color: var(--yts-orange);
+}
+
+html.yts-frame.yts-on.yts-route-task [data-yts-level="week"] .yts-due {
+  background: var(--yts-amber-soft);
+  color: var(--yts-amber);
+}
+
+/* ---------- 快捷筛选条（JS 追加到 body，固定在页签下方） ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-filterbar {
+  position: fixed;
+  top: var(--yts-bar-top, 60px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex !important;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 28px 0 20px;
+  background: var(--yts-bg);
+  border-bottom: 1px solid var(--yts-border);
+  font-family: var(--yts-font);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 0;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yts-text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip:hover {
+  background: var(--yts-hover);
+  color: var(--yts-text);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip[aria-pressed="true"] {
+  background: var(--yts-text);
+  color: var(--yts-bg);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip-n {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar-label {
+  color: var(--yts-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-empty {
+  position: fixed;
+  top: calc(var(--yts-bar-top, 60px) + 120px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: block !important;
+  color: var(--yts-text-3);
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-empty[hidden] {
+  display: none !important;
+}
+
+/* ---------- 搜索框（已交 / 已归档页签） ---------- */
+html.yts-frame.yts-on.yts-route-task .ant-input,
+html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-input::placeholder {
+  color: var(--yts-text-3) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-input-search-icon,
+html.yts-frame.yts-on.yts-route-task .ant-input-group-addon,
+html.yts-frame.yts-on.yts-route-task .ant-input-suffix,
+html.yts-frame.yts-on.yts-route-task [class*="searchIcon___"] {
+  color: var(--yts-text-3) !important;
+}
+
+/* ---------- 分页：筛选只作用于当前页，所以筛选时隐藏分页 ---------- */
+html.yts-frame.yts-on.yts-route-task [class*="pagination___"] {
+  margin-top: 14px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task[data-yts-filter]:not([data-yts-filter="all"]) [class*="pagination___"] {
+  display: none !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-pagination-item,
+html.yts-frame.yts-on.yts-route-task .ant-pagination-prev,
+html.yts-frame.yts-on.yts-route-task .ant-pagination-next {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border) !important;
+  border-radius: 7px !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-pagination-item a,
+html.yts-frame.yts-on.yts-route-task .ant-pagination-item-link {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-pagination-item-active {
+  background: var(--yts-accent-soft) !important;
+  border-color: var(--yts-accent) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-pagination-item-active a {
+  color: var(--yts-accent) !important;
+  font-weight: 600 !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-pagination-disabled .ant-pagination-item-link {
+  color: var(--yts-text-3) !important;
+}
+
+/* ---------- 深色模式：外层外壳 ----------
+ * v1.3 起外壳（侧栏 / 二级菜单 / 用户信息）由 content-app.css 统一负责，
+ * 那里用 html.yts-on.yts-dark 匹配，顶层文档和 iframe 里那份外壳副本都能覆盖。
+ * 这里原来那套写死颜色（绿 / 蓝选中态）的规则已删除：它的选择器多一个类名，
+ * 特异性更高，会盖掉 content-app.css 的 Notion 灰底选中态。 */
+
+/* ---------- 工具条：左右两组 ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-left,
+html.yts-frame.yts-on.yts-route-task .yts-right,
+html.yts-frame.yts-on.yts-route-task .yts-chips,
+html.yts-frame.yts-on.yts-route-task .yts-sort,
+html.yts-frame.yts-on.yts-route-task .yts-pager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-left {
+  min-width: 0;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-right {
+  margin-left: auto;
+  gap: 10px;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chips[hidden],
+html.yts-frame.yts-on.yts-route-task .yts-sort[hidden],
+html.yts-frame.yts-on.yts-route-task .yts-dir[hidden],
+html.yts-frame.yts-on.yts-route-task .yts-pager[hidden] {
+  display: none !important;
+}
+
+/* ---------- 排序分段按钮 ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-sort-label {
+  margin-right: 4px;
+  color: var(--yts-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-seg,
+html.yts-frame.yts-on.yts-route-task .yts-dir {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin: 0;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yts-text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-seg:hover,
+html.yts-frame.yts-on.yts-route-task .yts-dir:hover {
+  background: var(--yts-hover);
+  color: var(--yts-text);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-seg[aria-pressed="true"] {
+  background: var(--yts-text);
+  color: var(--yts-bg);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-dir {
+  margin-left: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--yts-border);
+  font-size: 12px;
+}
+
+/* ---------- 工具条里的翻页 ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-page-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--yts-border);
+  border-radius: 7px;
+  background: var(--yts-surface);
+  color: var(--yts-text-2);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-page-btn:hover:not(:disabled) {
+  background: var(--yts-hover);
+  border-color: var(--yts-border-strong);
+  color: var(--yts-text);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-page-n {
+  min-width: 54px;
+  color: var(--yts-text-2);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 深色模式开关 ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-dark-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0;
+  padding: 0 2px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yts-text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-dark-toggle:hover {
+  background: var(--yts-hover);
+  color: var(--yts-text);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-switch {
+  position: relative;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--yts-border-strong);
+  transition: background 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.2);
+  transition: transform 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-dark-toggle[aria-checked="true"] .yts-switch {
+  background: var(--yts-accent);
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-dark-toggle[aria-checked="true"] .yts-switch::after {
+  transform: translateX(12px);
+}
+
+/* ---------- 提交时间标记（只在按提交时间排序时出现） ---------- */
+html.yts-frame.yts-on.yts-route-task .yts-submit {
+  order: 2;
+  display: inline-flex !important;
+  align-items: center;
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--yts-green-soft);
+  color: var(--yts-green);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 排序接管列表时，平台自己的分页隐藏，改用工具条里的翻页 ---------- */
+html.yts-frame.yts-on.yts-route-task.yts-own [class*="pagination___"] {
+  display: none !important;
+}
+
+/* 按钮的子元素不拦截点击，整块按钮都算点击区域 */
+html.yts-frame.yts-on.yts-route-task .yts-chip > *,
+html.yts-frame.yts-on.yts-route-task .yts-seg > *,
+html.yts-frame.yts-on.yts-route-task .yts-dir > *,
+html.yts-frame.yts-on.yts-route-task .yts-page-btn > *,
+html.yts-frame.yts-on.yts-route-task .yts-dark-toggle > * {
+  pointer-events: none;
+}
+
+/* =====================================================================
+ * 日历 / 统计 / 详情三页：沿用列表那套变量，风格保持 Notion 极简
+ * （白卡 + 1px 细边框 + 灰阶文字，数字一律等宽）
+ * ===================================================================== */
+
+/* ---------- 任务日历（iframe 内 #/taskCalendar） ---------- */
+html.yts-frame.yts-on.yts-route-cal,
+html.yts-frame.yts-on.yts-route-cal body,
+html.yts-frame.yts-on.yts-route-cal .ant-layout,
+html.yts-frame.yts-on.yts-route-cal .ant-layout-content,
+html.yts-frame.yts-on.yts-route-cal [class*="calendarMain___"],
+html.yts-frame.yts-on.yts-route-cal [class*="calendar___"] {
+  background: var(--yts-bg) !important;
+  color: var(--yts-text) !important;
+  font-family: var(--yts-font) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="calendarMain___"] {
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+
+/* 顶部：周切换 + 日期选择 + 状态筛选 */
+html.yts-frame.yts-on.yts-route-cal [class*="searchCondition___"] {
+  background: transparent !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+  padding: 12px 20px !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="weekCondition___"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="week___"] {
+  color: var(--yts-text) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="arrow___"] {
+  color: var(--yts-text-3) !important;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="arrow___"]:hover {
+  color: var(--yts-text) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal .ant-calendar-picker-input,
+html.yts-frame.yts-on.yts-route-cal .ant-input {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  height: 30px !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal .ant-calendar-picker-icon,
+html.yts-frame.yts-on.yts-route-cal .anticon {
+  color: var(--yts-text-3) !important;
+}
+
+/* 筛选：颜色只留在勾选框上，文字统一灰阶 */
+html.yts-frame.yts-on.yts-route-cal [class*="filter___"] .ant-checkbox-wrapper {
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  margin-right: 14px !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="unCommit___"],
+html.yts-frame.yts-on.yts-route-cal [class*="modify___"],
+html.yts-frame.yts-on.yts-route-cal [class*="handIn___"] {
+  color: inherit !important;
+}
+
+/* 表头：日期等宽、星期小字 */
+html.yts-frame.yts-on.yts-route-cal [class*="calendarHead___"] {
+  background: transparent !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="calendarHead___"] .ant-col {
+  padding: 10px 0 !important;
+  text-align: center;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="calendarHead___"] .ant-col > span:first-child {
+  font-weight: 600;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="weekTxt___"] {
+  display: block;
+  margin-top: 2px;
+  color: var(--yts-text-3) !important;
+  font-size: 11px !important;
+  letter-spacing: 0.04em;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="activeCol___"],
+html.yts-frame.yts-on.yts-route-cal [class*="activeCol___"] [class*="weekTxt___"] {
+  color: var(--yts-accent) !important;
+}
+
+/* 网格线与课程列 */
+html.yts-frame.yts-on.yts-route-cal [class*="taskRow___"] {
+  border-bottom: 1px solid var(--yts-border) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="painBorder___"] > div {
+  background: var(--yts-border) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="courseCol___"] {
+  padding: 16px !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+}
+
+/* 任务块：白卡 + 左侧状态色条 */
+html.yts-frame.yts-on.yts-route-cal [class*="card___"] {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: var(--yts-shadow) !important;
+  color: var(--yts-text) !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="card___"]:hover {
+  border-color: var(--yts-border-strong) !important;
+  box-shadow: var(--yts-shadow-hover) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="cardLine___"] {
+  background: var(--yts-accent) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="handInCard___"] [class*="cardLine___"] {
+  background: var(--yts-text-3) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="taskTitle___"] {
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="handInCard___"] [class*="taskTitle___"] {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="bottomSign___"],
+html.yts-frame.yts-on.yts-route-cal [class*="deadline___"] {
+  color: var(--yts-text-3) !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-cal [class*="score___"] {
+  color: var(--yts-green) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 任务统计（顶层 #/taskDetail） ---------- */
+html.yts-top.yts-on.yts-route-insights body,
+html.yts-top.yts-on.yts-route-insights [class*="PcParentStudentLayout_content-"],
+html.yts-top.yts-on.yts-route-insights [class*="detail_taskDetailBox-"],
+html.yts-top.yts-on.yts-route-insights [class*="detail_content-"] {
+  background: var(--yts-bg) !important;
+  color: var(--yts-text) !important;
+  font-family: var(--yts-font) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 时间范围：分段按钮 */
+html.yts-top.yts-on.yts-route-insights [class*="detail_rangeContent-"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px !important;
+  background: var(--yts-hover) !important;
+  border-radius: 8px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="detail_rangeContent-"] > div {
+  background: transparent !important;
+  padding: 5px 12px !important;
+  border-radius: 6px !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="detail_rangeContent-"] > div:hover {
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="detail_rangeContent-"] > div[class*="detail_isClick-"] {
+  color: var(--yts-text) !important;
+  font-weight: 600 !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-calendar-picker-input,
+html.yts-top.yts-on.yts-route-insights .ant-input {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  height: 32px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-calendar-picker-icon,
+html.yts-top.yts-on.yts-route-insights .ant-calendar-picker-clear {
+  color: var(--yts-text-3) !important;
+}
+
+/* 两张卡片 */
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_tabBarBox-"],
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_homeWorkBox-"] {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: var(--yts-radius) !important;
+  box-shadow: var(--yts-shadow) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_tabBarBox-"] {
+  padding: 14px 18px 10px !important;
+}
+
+/* 表格本来就贴着卡片边，加左右 padding 会把最后一列挤出去 */
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_homeWorkBox-"] {
+  padding: 6px 0 18px !important;
+}
+
+/* 卡片标题行：下划线页签 + 右侧两个大数字 */
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_head-"] {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding-bottom: 10px !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_headLeft-"] {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_headLeft-"] > span {
+  padding-bottom: 6px;
+  border-bottom: 2px solid transparent;
+  color: var(--yts-text-3) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_headLeft-"] > span:hover {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_active-"] {
+  color: var(--yts-text) !important;
+  font-weight: 600 !important;
+  border-bottom-color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_headRight-"] {
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+  margin-left: auto;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_headRight-"] > span {
+  color: var(--yts-text-3) !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_headRight-"] em {
+  margin-left: 8px;
+  color: var(--yts-text) !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图表区：分段小页签 + 图例 */
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_chartBox-"] {
+  border-color: var(--yts-border) !important;
+  padding: 14px 16px 6px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_chartTabBox-"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px !important;
+  background: var(--yts-hover) !important;
+  border-radius: 8px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_chartTab-"] {
+  padding: 4px 10px !important;
+  border-radius: 6px !important;
+  color: var(--yts-text-2) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_activedTab-"] {
+  background: var(--yts-surface) !important;
+  color: var(--yts-text) !important;
+  box-shadow: var(--yts-shadow) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_fullscreenButton-"] {
+  color: var(--yts-text-3) !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_fullscreenButton-"]:hover {
+  color: var(--yts-text) !important;
+  background: var(--yts-hover) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_list-"] {
+  color: var(--yts-text-2) !important;
+  font-size: 12px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_courseName-"] {
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_courseTime-"] {
+  color: var(--yts-text-3) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="courseTask_courseTime-"] em {
+  margin: 0 4px;
+  color: var(--yts-border-strong) !important;
+  font-style: normal;
+}
+
+/* ECharts 画在 canvas 上，颜色烘死在像素里，深色模式只能反相处理 */
+html.yts-top.yts-on.yts-route-insights.yts-dark [class*="echart_echartBox-"] canvas,
+html.yts-top.yts-on.yts-route-insights.yts-dark [class*="echart_pieChartBox-"] canvas {
+  filter: invert(1) hue-rotate(180deg) saturate(1.25) brightness(1.12);
+}
+
+/* 表格：去掉彩色表头和竖线，只留横线 */
+html.yts-top.yts-on.yts-route-insights .ant-table {
+  background: transparent !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-thead > tr > th {
+  background: transparent !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text-3) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--yts-border) !important;
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text-2) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-bordered .ant-table-thead > tr > th,
+html.yts-top.yts-on.yts-route-insights .ant-table-bordered .ant-table-tbody > tr > td {
+  border-right: 0 !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed-left .ant-table-thead > tr > th,
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed-left .ant-table-tbody > tr > td {
+  background: var(--yts-surface) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-tbody > tr:hover > td {
+  background: var(--yts-hover) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="homeworkCourseView_courseName-"] {
+  color: var(--yts-text) !important;
+  font-weight: 500 !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="homeworkCourseView_countLink-"] {
+  color: var(--yts-text-2) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="homeworkCourseView_countLink-"][data-yts-accent="red"] {
+  color: var(--yts-red) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="homeworkCourseView_summaryRow-"] > td {
+  background: var(--yts-hover) !important;
+  font-weight: 600 !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed-left [class*="homeworkCourseView_summaryRow-"] > td {
+  background: var(--yts-hover) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights [class*="taskTable_title-"] {
+  color: var(--yts-text) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+}
+
+/* 固定列是另一张叠在上面的表，深色下要单独压暗 */
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed,
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed .ant-table-thead > tr > th,
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed .ant-table-tbody > tr > td {
+  background: var(--yts-surface) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed .ant-table-tbody > tr:hover > td,
+html.yts-top.yts-on.yts-route-insights .ant-table-fixed [class*="homeworkCourseView_summaryRow-"] > td {
+  background: var(--yts-hover) !important;
+}
+
+/* 视图切换与课程下拉 */
+html.yts-top.yts-on.yts-route-insights .ant-radio-group-small .ant-radio-button-wrapper {
+  background: transparent !important;
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  height: 28px !important;
+  line-height: 26px !important;
+  padding: 0 12px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-radio-button-wrapper-checked {
+  background: var(--yts-text) !important;
+  border-color: var(--yts-text) !important;
+  color: var(--yts-bg) !important;
+  box-shadow: none !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-select-selection {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-select-arrow {
+  color: var(--yts-text-3) !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-select-dropdown {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--yts-shadow-hover) !important;
+  padding: 4px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-select-dropdown-menu-item {
+  border-radius: 6px !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-top.yts-on.yts-route-insights .ant-select-dropdown-menu-item:hover {
+  background: var(--yts-hover) !important;
+}
+
+/* ---------- 任务详情（/classroom/student/tasks/<id>） ---------- */
+html.yts-top.yts-on.yts-route-detail body,
+html.yts-top.yts-on.yts-route-detail .student-task-page {
+  background: var(--yts-bg) !important;
+  color: var(--yts-text) !important;
+  font-family: var(--yts-font) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-header {
+  background: var(--yts-bg) !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-header h1 {
+  color: var(--yts-text) !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-header__user {
+  color: var(--yts-text-3) !important;
+  font-size: 13px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-header .ant-btn-text {
+  color: var(--yts-text-2) !important;
+  border-radius: 8px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-header .ant-btn-text:hover {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-description,
+html.yts-top.yts-on.yts-route-detail .student-task-results {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: var(--yts-radius) !important;
+  box-shadow: var(--yts-shadow) !important;
+  color: var(--yts-text) !important;
+}
+
+/* 截止时间 / 预计用时：灰色小胶囊 */
+html.yts-top.yts-on.yts-route-detail .student-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: transparent !important;
+  border-bottom: 1px solid var(--yts-border) !important;
+  padding: 12px 22px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-meta > span {
+  padding: 4px 10px !important;
+  border-radius: 999px !important;
+  background: var(--yts-hover) !important;
+  color: var(--yts-text-2) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-content h2 {
+  margin: 0 0 6px !important;
+  color: var(--yts-text) !important;
+  font-size: 20px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-publisher {
+  margin: 0 0 18px !important;
+  color: var(--yts-text-3) !important;
+  font-size: 12px !important;
+}
+
+/* 正文：老师从 Word 粘过来的内联样式，全部拉回 Notion 排版。
+   颜色统一成正文色，红色强调由 JS 打的 data-yts-accent 保留。 */
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text * {
+  font-family: var(--yts-font) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text [data-yts-accent="red"] {
+  color: var(--yts-red) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text [data-yts-accent="amber"] {
+  color: var(--yts-amber) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text [data-yts-accent="green"] {
+  color: var(--yts-green) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text p,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text li {
+  margin: 0 0 10px !important;
+  line-height: 1.7 !important;
+  text-indent: 0 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text h1,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text h2,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text h3 {
+  margin: 22px 0 8px !important;
+  color: var(--yts-text) !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  line-height: 1.45 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text ol,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text ul {
+  margin: 0 0 12px !important;
+  padding-left: 22px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text table {
+  width: 100% !important;
+  margin: 12px 0 16px !important;
+  border-collapse: collapse !important;
+  font-size: 13px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text td,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text th {
+  padding: 8px 10px !important;
+  border: 1px solid var(--yts-border) !important;
+  background: transparent !important;
+  vertical-align: top !important;
+  line-height: 1.6 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text thead td,
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text thead th {
+  background: var(--yts-hover) !important;
+  font-weight: 600 !important;
+}
+
+/* 提交区：平台整块白底，深色下要跟着卡片走 */
+html.yts-top.yts-on.yts-route-detail .student-task-results__body,
+html.yts-top.yts-on.yts-route-detail .student-task-mine,
+html.yts-top.yts-on.yts-route-detail .student-achievement,
+html.yts-top.yts-on.yts-route-detail .student-achievement__scroll-content,
+html.yts-top.yts-on.yts-route-detail .student-task-attachment__body {
+  background: transparent !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement__upload-toolbar,
+html.yts-top.yts-on.yts-route-detail .student-achievement__comments,
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer,
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__tools {
+  color: var(--yts-text-2) !important;
+}
+
+/* 这条 bar 的白底是一张 linear-gradient，只盖 background-color 压不掉 */
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__bar {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .ant-empty {
+  color: var(--yts-text-3) !important;
+}
+
+/* 平台用 Tailwind 的 bg-white 画了几块底，深色下统一成卡片色 */
+html.yts-top.yts-on.yts-route-detail .bg-white {
+  background: var(--yts-surface) !important;
+}
+
+/* 附件 */
+html.yts-top.yts-on.yts-route-detail .student-task-attachment {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-attachment__heading h3 {
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+
+/* 右侧：提交与评价 */
+html.yts-top.yts-on.yts-route-detail .student-task-tabs {
+  border-bottom: 1px solid var(--yts-border) !important;
+  padding: 0 22px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-tabs nav button {
+  margin-right: 18px !important;
+  padding: 12px 2px !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  background: transparent !important;
+  color: var(--yts-text-3) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-tabs nav button:hover {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-tabs nav button.is-active {
+  color: var(--yts-text) !important;
+  font-weight: 600 !important;
+  border-bottom-color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-status .is-unsubmitted {
+  color: var(--yts-accent) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement__result--editing {
+  background: var(--yts-hover) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 10px !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement__comments-title {
+  color: var(--yts-text-2) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer {
+  background: transparent !important;
+  border-top: 1px solid var(--yts-border) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer textarea {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__tools label,
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__tools button:not(.ant-btn) {
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  box-shadow: none !important;
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer .ant-btn {
+  background: var(--yts-hover) !important;
+  border-color: var(--yts-border) !important;
+  box-shadow: none !important;
+  color: var(--yts-text-3) !important;
+}
+
+/* 上传类型：图标保留品牌色，底板换成中性色 */
+html.yts-top.yts-on.yts-route-detail .student-achievement__upload-types i {
+  background: var(--yts-hover) !important;
+  border: 1px solid var(--yts-border) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement__upload-types label > span,
+html.yts-top.yts-on.yts-route-detail .student-achievement__upload-types button > span {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__tools .ant-btn-primary {
+  background: var(--yts-accent) !important;
+  border-color: var(--yts-accent) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+/* ---------- 悬浮深色开关（只在日历 / 统计 / 详情页出现） ---------- */
+html.yts-on .yts-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--yts-border);
+  border-radius: 50%;
+  background: var(--yts-surface);
+  color: var(--yts-text-2);
+  box-shadow: var(--yts-shadow-hover);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+html.yts-on .yts-fab:hover {
+  background: var(--yts-hover);
+  border-color: var(--yts-border-strong);
+  color: var(--yts-text);
+}
+
+html.yts-on .yts-fab > * {
+  pointer-events: none;
+}
+
+/* 站内信已读后，外层布局的未读徽标还停在旧数字上；确认未读为 0 的这段时间先把它藏掉 */
+html.yts-on .yts-notice-zero {
+  display: none !important;
+}
+
