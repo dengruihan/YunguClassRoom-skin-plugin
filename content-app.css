@@ -2257,3 +2257,238 @@ html.yts-on .yts-xq-note {
   color: var(--yts-text-3);
 }
 
+
+/* =====================================================================
+ * 十七、任务页外壳：二级导航栏收掉
+ * ---------------------------------------------------------------------
+ * 任务日历和任务统计都不用了，二级导航栏里只剩「我的任务」一项，整条收掉；
+ * 内容区跟着长满，iframe 也一样（不然底部又会空出一截）。
+ * ===================================================================== */
+
+html.yts-top.yts-on.yts-route-task [class*="PcParentStudentLayout_secondaryBar-"] {
+  display: none !important;
+}
+
+html.yts-top.yts-on.yts-route-task [class*="index_umiTaskIframe-"],
+html.yts-top.yts-on.yts-route-task [class*="index_umiTaskIframe-"] > iframe {
+  height: 100% !important;
+}
+
+/* =====================================================================
+ * 十八、课表：横向虚线、视图切换、导出、深色下漏掉的文字
+ * ===================================================================== */
+
+/* 每小时那一行顶上有一条浅色虚线，深色下会变成一条刺眼的白线：整条去掉 */
+html.yts-on.yts-route-schoolcal [class*="tableBody___"] {
+  border-top: none !important;
+}
+
+/* 四个视图按钮只留日历那个 */
+html.yts-on.yts-route-schoolcal [class*="tabbleCheck___"] > [class*="viewToggleItem___"]:not(:first-child) {
+  display: none !important;
+}
+
+/* 平台自己的导出（截图截不全 / Excel 格式乱）换成插件的 */
+html.yts-on.yts-route-schoolcal [class*="importStyle___"],
+html.yts-on.yts-route-schoolcal [class*="exportPopover___"] {
+  display: none !important;
+}
+
+html.yts-on.yts-route-schoolcal .yts-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 12px;
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  color: var(--yts-text-2) !important;
+  font-family: var(--yts-font);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: 0 !important;
+  -webkit-mask-box-image: var(--yts-m6) var(--yts-s6) fill / calc(var(--yts-s6) * 1px) / 0 stretch;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+html.yts-on.yts-route-schoolcal .yts-export-btn:hover {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-on.yts-route-schoolcal .yts-export-btn > svg {
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+/* 深色下：日期区间、时间轴、日历选择器都还是浅色模式的那套深色字 */
+html.yts-on.yts-dark.yts-route-schoolcal [class*="plr_10___"] {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-on.yts-dark.yts-route-schoolcal [class*="positionBox___"] {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-on.yts-dark.yts-route-schoolcal [class*="dateStyle___"] .ant-calendar-picker-input {
+  background: var(--yts-surface) !important;
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-on.yts-dark.yts-route-schoolcal [class*="dateStyle___"] .anticon {
+  color: var(--yts-text-2) !important;
+}
+
+/* =====================================================================
+ * 十九、深色模式下漏改的文字 / 图标
+ * ---------------------------------------------------------------------
+ * content.js 的 inkScan() 会把「深色字压在深色底上」的元素标成 data-yts-dim，
+ * 下面这层兜底；再补几条写死的规则，避免巡检还没跑到的头一两秒里看不清。
+ * ===================================================================== */
+
+html.yts-on.yts-dark [data-yts-dim] {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-on.yts-dark svg[data-yts-dim],
+html.yts-on.yts-dark path[data-yts-dim],
+html.yts-on.yts-dark rect[data-yts-dim],
+html.yts-on.yts-dark circle[data-yts-dim],
+html.yts-on.yts-dark polygon[data-yts-dim],
+html.yts-on.yts-dark use[data-yts-dim] {
+  fill: var(--yts-text-2) !important;
+}
+
+/* 悬浮反馈按钮的图标是写死的深蓝色 */
+html.yts-on.yts-dark [class*="publicService_feedbackBtn"] svg,
+html.yts-on.yts-dark [class*="publicService_feedbackBtn"] path {
+  fill: var(--yts-text-2) !important;
+}
+
+/* 错题本：题目卡片上的灰色元信息、统计卡片的小字、列表计数行 */
+html.yts-on.yts-dark [class*="_question-card-meta_"] small,
+html.yts-on.yts-dark [class*="_list-stat-value_"] small,
+html.yts-on.yts-dark [class*="_list-count-line_"] {
+  color: var(--yts-text-3) !important;
+}
+
+/* 公式：自带的黑色 fill */
+html.yts-on.yts-dark math-inline {
+  color: var(--yts-text) !important;
+  fill: currentColor !important;
+}
+
+/* 成长档案：评价那几行灰字 */
+html.yts-on.yts-dark [class*="index_evaluation-"] > div > div {
+  color: var(--yts-text-2) !important;
+}
+
+/* 评价页：空状态插画是黑色线条，深色下整块反相 */
+html.yts-on.yts-dark [class*="index_emptyImage-"] {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* =====================================================================
+ * 二十、骨架屏 / 加载态：深色下统一成同一个色调
+ * ===================================================================== */
+
+html.yts-on.yts-dark [class*="Loading-"],
+html.yts-on.yts-dark [class*="_loading-"],
+html.yts-on.yts-dark [class*="loading-"] {
+  background: var(--yts-bg) !important;
+}
+
+html.yts-on.yts-dark .ant-spin-dot-item {
+  background: var(--yts-accent) !important;
+}
+
+html.yts-on.yts-dark .ant-skeleton-title,
+html.yts-on.yts-dark .ant-skeleton-paragraph > li,
+html.yts-on.yts-dark .ant-skeleton-avatar,
+html.yts-on.yts-dark .ant-skeleton-button,
+html.yts-on.yts-dark .ant-skeleton-input,
+html.yts-on.yts-dark .ant-skeleton-image,
+html.yts-on.yts-dark [class*="skeleton"],
+html.yts-on.yts-dark [class*="Skeleton"],
+html.yts-on.yts-dark [class*="shimmer"],
+html.yts-on.yts-dark [class*="Shimmer"] {
+  background: var(--yts-hover) !important;
+  background-image: none !important;
+  animation: none !important;
+}
+
+/* 骨架屏外层的浅灰底（antd 把内容压暗的那层） */
+html.yts-on.yts-dark .ant-spin-blur {
+  opacity: 0.5;
+}
+
+/* =====================================================================
+ * 二十一、插件自己的浮层：课表导出菜单 / 问题反馈菜单
+ * ===================================================================== */
+
+html.yts-on .yts-menu-wrap {
+  position: fixed;
+  z-index: 2147483000;
+  filter: drop-shadow(0 10px 28px rgba(15, 15, 15, 0.16));
+  animation: yts-menu-in 0.18s var(--yts-ease);
+}
+
+html.yts-on.yts-dark .yts-menu-wrap {
+  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.55));
+}
+
+html.yts-on .yts-export-menu,
+html.yts-on .yts-fb-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 196px;
+  padding: 6px;
+  background: var(--yts-surface);
+  border: 1px solid var(--yts-border);
+  border-radius: 0;
+  font-family: var(--yts-font);
+  -webkit-mask-box-image: var(--yts-m12) var(--yts-s12) fill / calc(var(--yts-s12) * 1px) / 0 stretch;
+}
+
+html.yts-on .yts-export-item,
+html.yts-on .yts-fb-item {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--yts-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 0;
+  -webkit-mask-box-image: var(--yts-m6) var(--yts-s6) fill / calc(var(--yts-s6) * 1px) / 0 stretch;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html.yts-on .yts-export-item:hover,
+html.yts-on .yts-fb-item:hover {
+  background: var(--yts-hover);
+}
+
+@keyframes yts-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+

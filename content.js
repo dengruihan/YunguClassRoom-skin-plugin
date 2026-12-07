@@ -292,7 +292,7 @@
     state.sortDir = s.sortDir;
     state.splash = s.splash !== false;
     state.splashEvery = s.splashEvery;
-    state.view = s.view;
+    state.view = 'card';
     state.insights = !!s.insights;
   }
 
@@ -599,8 +599,6 @@
   /* ---------- 悬浮深色开关 ---------- */
   // 列表页的深色开关在工具条里；日历 / 统计 / 详情页没有工具条，给一个悬浮按钮。
   const ICON_MOON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
-  const ICON_CARD = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="11" rx="2.5"/><path d="M2 6.5h12"/></svg>';
-  const ICON_ROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>';
   const ICON_SUN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>';
 
   function ensureFab() {
@@ -1187,18 +1185,7 @@
     pager.appendChild(next);
     right.appendChild(pager);
 
-    const dark = doc.createElement('button');
-    dark.type = 'button';
-    dark.className = 'yts-dark-toggle';
-    dark.setAttribute('role', 'switch');
-    const darkLabel = doc.createElement('span');
-    darkLabel.textContent = '深色';
-    const sw = doc.createElement('span');
-    sw.className = 'yts-switch';
-    dark.appendChild(darkLabel);
-    dark.appendChild(sw);
-    dark.addEventListener('click', toggleDark);
-    right.appendChild(dark);
+    // 深色开关已经拿掉：外观统一在扩展弹层 / 设置页里改，页面内不再放开关
 
     // 课程下拉：平台自带的那个隐藏了，这里补一个（数据来自同一个接口）
     const courseWrap = doc.createElement('div');
@@ -1211,22 +1198,7 @@
     courseWrap.appendChild(courseSel);
     left.appendChild(courseWrap);
 
-    // 视图切换：卡片 / 行
-    const view = doc.createElement('div');
-    view.className = 'yts-view';
-    const viewBtns = [];
-    [['card', ICON_CARD, '卡片视图'], ['row', ICON_ROW, '行视图']].forEach(([key, icon, label]) => {
-      const b = doc.createElement('button');
-      b.type = 'button';
-      b.className = 'yts-view-btn';
-      b.dataset.view = key;
-      b.setAttribute('aria-label', label);
-      b.innerHTML = icon;
-      b.addEventListener('click', () => setView(key));
-      view.appendChild(b);
-      viewBtns.push(b);
-    });
-    right.insertBefore(view, dark);
+    // 视图切换也拿掉了：只保留卡片视图
 
     bar.appendChild(left);
     bar.appendChild(right);
@@ -1238,8 +1210,8 @@
     else doc.body.appendChild(bar);
     parts = {
       chips: chips, sortBox: sortBox, dir: dir, sum: sum, pager: pager,
-      prev: prev, next: next, num: numEl, dark: dark,
-      courseWrap: courseWrap, course: courseSel, viewBtns: viewBtns,
+      prev: prev, next: next, num: numEl,
+      courseWrap: courseWrap, course: courseSel,
     };
   }
 
@@ -1361,21 +1333,11 @@
     if (parts.course.value !== state.course) parts.course.value = state.course;
   }
 
-  /* ---------- 视图切换 ---------- */
-  function setView(v) {
-    if (state.view === v) return;
-    state.view = v;
-    writeSettings();
-    if (root.dataset.ytsView !== v) root.dataset.ytsView = v;
-    renderView();
-  }
-
+  /* ---------- 视图：只保留卡片视图 ---------- */
+  // 界面上已经没有切换按钮；旧设置里存着「行视图」的也一律回到卡片
   function renderView() {
-    if (!parts || !parts.viewBtns) return;
-    parts.viewBtns.forEach((b) => {
-      const on = b.dataset.view === state.view;
-      if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
-    });
+    if (state.view !== 'card') state.view = 'card';
+    if (root.dataset.ytsView !== 'card') root.dataset.ytsView = 'card';
   }
 
   /* ---------- 页签下那条会滑动的选中底 ---------- */
@@ -1426,13 +1388,6 @@
     const showDir = state.sort !== 'default';
     if (parts.dir.hidden !== !showDir) parts.dir.hidden = !showDir;
     setText(parts.dir, state.sortDir === 'asc' ? '↑ 最早在前' : '↓ 最新在前');
-
-    const darkOn = !!state.dark;
-    if (parts.dark.getAttribute('aria-checked') !== String(darkOn)) {
-      parts.dark.setAttribute('aria-checked', String(darkOn));
-    }
-    const darkTip = themeTip();
-    if (parts.dark.title !== darkTip) parts.dark.title = darkTip;
 
     let label = '';
     let showPager = false;
@@ -2300,6 +2255,847 @@
     }
   }
 
+  /* ---------- 任务日历：不再提供 ---------- */
+  // 平台的任务日历页（#/taskCalendar）用不上，直接跳回任务列表
+  function redirectTaskCalendar() {
+    const h = location.hash || '';
+    if (!/^#\/taskCalendar/.test(h)) return false;
+    try { location.hash = '#/task'; } catch (e) { /* 忽略 */ }
+    return true;
+  }
+
+  /* ---------- 下载 ---------- */
+  function downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = doc.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    (doc.body || doc.documentElement).appendChild(a);
+    a.click();
+    setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 4000);
+  }
+
+  /* =====================================================================
+   * 课表（学校校历 iframe）：只留日历视图 + 自己重做的导出
+   * ===================================================================== */
+  const SCHED = { btn: null, menu: null };
+  const ICON_CARET = '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
+  const KIND_LABEL = { course: '课程', active: '活动', public: '公共', point: '例行', compact: '例行', other: '' };
+
+  function schedParseTime(t) {
+    const m = /(\d{1,2}):(\d{2})/.exec(t || '');
+    return m ? (+m[1]) * 60 + (+m[2]) : null;
+  }
+
+  function schedRange(t) {
+    const m = /(\d{1,2}):(\d{2})\s*[-–~]\s*(\d{1,2}):(\d{2})/.exec(t || '');
+    if (!m) return null;
+    return { s: (+m[1]) * 60 + (+m[2]), e: (+m[3]) * 60 + (+m[4]) };
+  }
+
+  function fmtMin(v) {
+    const h = Math.floor(v / 60);
+    const mi = v % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi;
+  }
+
+  // 事件块里的文字：标题（加粗）/ 时间 / 地点 / 其他
+  function schedLines(el) {
+    const main = el.querySelector('[class*="colMain___"]') || el;
+    const spans = main.querySelectorAll('span');
+    const out = [];
+    for (let i = 0; i < spans.length; i++) {
+      const sp = spans[i];
+      if (sp.querySelector('span')) continue;
+      const t = (sp.textContent || '').replace(/ /g, ' ').trim();
+      if (!t) continue;
+      if (sp.querySelector('i')) { out.push({ t: t, kind: 'room' }); continue; }
+      const st = sp.getAttribute('style') || '';
+      let kind = 'extra';
+      if (/font-weight:\s*(900|800|700|bold)/.test(st)) kind = 'title';
+      else if (schedRange(t)) kind = 'time';
+      out.push({ t: t, kind: kind });
+    }
+    return out;
+  }
+
+  function schedEvent(el) {
+    const cn = (el.className || '').toString();
+    const kind = /courseEl___/.test(cn) ? 'course'
+      : /activeEl___/.test(cn) ? 'active'
+      : /publicStyle___/.test(cn) ? 'public'
+      : /pointRoutine___/.test(cn) ? 'point' : 'other';
+    let title = '';
+    let time = '';
+    let room = '';
+    const extra = [];
+    const box = el.querySelector('[class*="compactRoutine___"]') || el.querySelector('[class*="pointRoutineLabel___"]');
+    if (box) {
+      const n = box.querySelector('[class*="Name___"]');
+      const t = box.querySelector('[class*="Time___"]');
+      title = n ? (n.textContent || '').trim() : '';
+      time = t ? (t.textContent || '').trim() : '';
+    } else {
+      schedLines(el).forEach((l) => {
+        if (l.kind === 'title' && !title) title = l.t;
+        else if (l.kind === 'time' && !time) time = l.t;
+        else if (l.kind === 'room' && !room) room = l.t;
+        else extra.push(l.t);
+      });
+    }
+    const cs = getComputedStyle(el);
+    let bg = cs.backgroundColor;
+    if (!bg || /rgba\(0, 0, 0, 0\)|transparent/.test(bg)) {
+      const m = /rgba?\([^)]+\)/.exec(cs.backgroundImage || '');
+      bg = m ? m[0] : 'rgba(0,0,0,0)';
+    }
+    const mainEl = el.querySelector('[class*="colMain___"]');
+    const fg = mainEl ? getComputedStyle(mainEl).color : cs.color;
+    return { kind: kind, title: title, time: time, room: room, extra: extra, bg: bg, fg: fg };
+  }
+
+  // 把当前这一周读成一个数据模型：列 / 时间轴 / 事件（带几何位置）
+  function schedModel() {
+    const sc = doc.querySelector('[class*="calendarScrollContainer___"]');
+    if (!sc) return null;
+    const keepTop = sc.scrollTop;
+    const keepLeft = sc.scrollLeft;
+    // 表头是 sticky 的：先滚回顶部，量出来的才是内容坐标
+    sc.scrollTop = 0;
+    sc.scrollLeft = 0;
+    const base = sc.getBoundingClientRect();
+    const rel = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+    };
+    const m = { range: '', width: sc.scrollWidth, height: sc.scrollHeight, cols: [], hours: [], events: [], watermark: '' };
+    const dr = doc.querySelector('[class*="plr_10___"]');
+    if (dr) m.range = (dr.textContent || '').trim();
+
+    const head = doc.querySelector('[class*="colTitle___"]');
+    if (head && head.children.length > 1) {
+      const g = rel(head.children[0]);
+      m.gutter = { x: g.x, w: g.w };
+      for (let i = 1; i < head.children.length; i++) {
+        const kid = head.children[i];
+        const r = rel(kid);
+        const inner = kid.firstElementChild;
+        m.cols.push({
+          x: r.x, y: r.y, w: r.w, h: r.h,
+          label: (kid.textContent || '').trim(),
+          today: !!(inner && /currentCol___/.test((inner.className || '').toString())),
+        });
+      }
+    }
+
+    const hours = doc.querySelectorAll('[class*="positionBox___"]');
+    for (let i = 0; i < hours.length; i++) {
+      const r = rel(hours[i]);
+      const t = (hours[i].textContent || '').trim();
+      if (!t || r.w < 2) continue;
+      m.hours.push({ x: r.x, y: r.y, w: r.w, h: r.h, text: t });
+    }
+
+    const rows = doc.querySelectorAll('[class*="tableBody___"]');
+    for (let i = 0; i < rows.length; i++) {
+      const kids = rows[i].children;
+      for (let c = 1; c < kids.length; c++) {
+        const box = kids[c].querySelector('[class*="timeLineBox___"]') || kids[c];
+        const items = box.querySelectorAll('[class*="timelineSegment___"], [class*="pointRoutine___"]');
+        for (let k = 0; k < items.length; k++) {
+          const r = rel(items[k]);
+          if (r.w < 4 || r.h < 4) continue;
+          const info = schedEvent(items[k]);
+          const cx = r.x + r.w / 2;
+          let col = -1;
+          for (let d = 0; d < m.cols.length; d++) {
+            if (cx >= m.cols[d].x && cx <= m.cols[d].x + m.cols[d].w) { col = d; break; }
+          }
+          m.events.push(Object.assign({ col: col, x: r.x, y: r.y, w: r.w, h: r.h }, info));
+        }
+      }
+    }
+
+    const wm = doc.querySelector('[class*="calendarScrollContainer___"] > [class*="borderBox___"]');
+    if (wm) {
+      const bi = getComputedStyle(wm).backgroundImage || '';
+      const mm = /watermark\?text=([^&"')]+)/.exec(bi);
+      if (mm) {
+        try { m.watermark = decodeURIComponent(mm[1]); } catch (e) { m.watermark = mm[1]; }
+      }
+    }
+
+    sc.scrollTop = keepTop;
+    sc.scrollLeft = keepLeft;
+    return m;
+  }
+
+  function schedFileName(m, ext) {
+    const r = (m.range || '').replace(/[\\/:*?"<>|]/g, '-').trim();
+    return '云谷课表' + (r ? ' ' + r : '') + '.' + ext;
+  }
+
+  /* ---------- 导出：图片 ---------- */
+  function schedSquircle(g, x, y, w, h, r) {
+    const E = SQ_K.e * r, A = SQ_K.a * r, B = SQ_K.b * r;
+    const P1 = SQ_K.p1 * r, P2 = SQ_K.p2 * r, C = SQ_K.c * r, D = SQ_K.d * r;
+    const x0 = x, y0 = y, x1 = x + w, y1 = y + h;
+    g.beginPath();
+    g.moveTo(x0, y0 + E);
+    g.bezierCurveTo(x0, y0 + A, x0, y0 + B, x0 + P1, y0 + P2);
+    g.bezierCurveTo(x0 + C, y0 + D, x0 + D, y0 + C, x0 + P2, y0 + P1);
+    g.bezierCurveTo(x0 + B, y0, x0 + A, y0, x0 + E, y0);
+    g.lineTo(x1 - E, y0);
+    g.bezierCurveTo(x1 - A, y0, x1 - B, y0, x1 - P2, y0 + P1);
+    g.bezierCurveTo(x1 - D, y0 + C, x1 - C, y0 + D, x1 - P1, y0 + P2);
+    g.bezierCurveTo(x1, y0 + B, x1, y0 + A, x1, y0 + E);
+    g.lineTo(x1, y1 - E);
+    g.bezierCurveTo(x1, y1 - A, x1, y1 - B, x1 - P1, y1 - P2);
+    g.bezierCurveTo(x1 - C, y1 - D, x1 - D, y1 - C, x1 - P2, y1 - P1);
+    g.bezierCurveTo(x1 - B, y1, x1 - A, y1, x1 - E, y1);
+    g.lineTo(x0 + E, y1);
+    g.bezierCurveTo(x0 + A, y1, x0 + B, y1, x0 + P2, y1 - P1);
+    g.bezierCurveTo(x0 + D, y1 - C, x0 + C, y1 - D, x0 + P1, y1 - P2);
+    g.bezierCurveTo(x0, y1 - B, x0, y1 - A, x0, y1 - E);
+    g.closePath();
+  }
+
+  function schedTokens(s) {
+    const out = [];
+    let buf = '';
+    for (const ch of s) {
+      if (/\s/.test(ch)) { if (buf) { out.push(buf); buf = ''; } out.push(' '); }
+      else if (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch)) { if (buf) { out.push(buf); buf = ''; } out.push(ch); }
+      else buf += ch;
+    }
+    if (buf) out.push(buf);
+    return out;
+  }
+
+  function schedWrap(g, text, maxW) {
+    const lines = [];
+    let line = '';
+    schedTokens(text).forEach((tk) => {
+      const next = line + tk;
+      if (line && g.measureText(next).width > maxW) {
+        lines.push(line.replace(/\s+$/, ''));
+        line = tk === ' ' ? '' : tk;
+      } else line = next;
+    });
+    if (line.trim()) lines.push(line.replace(/\s+$/, ''));
+    return lines;
+  }
+
+  function schedExportPng() {
+    const m = schedModel();
+    if (!m || !m.cols.length) return;
+    const SCALE = 2;
+    const PAD = 28;
+    const HEAD = 46;
+    const W = Math.round(m.width + PAD * 2);
+    const H = Math.round(HEAD + m.height + PAD * 2);
+    const cv = doc.createElement('canvas');
+    cv.width = W * SCALE;
+    cv.height = H * SCALE;
+    const g = cv.getContext('2d');
+    if (!g) return;
+    g.scale(SCALE, SCALE);
+    const FONT = '"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif';
+    const ox = PAD;
+    const oy = PAD + HEAD;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, W, H);
+
+    // 标题
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+    g.fillStyle = '#37352f';
+    g.font = '600 18px ' + FONT;
+    g.fillText('课表' + (m.range ? '  ' + m.range : ''), ox, PAD + 12);
+
+    // 水印：平台那张图是不透明白底，导出的图不能带它，所以用同样的文字自己画一层
+    if (m.watermark) {
+      g.save();
+      g.beginPath();
+      g.rect(ox, oy, m.width, m.height);
+      g.clip();
+      g.globalAlpha = 0.07;
+      g.fillStyle = '#37352f';
+      g.font = '14px ' + FONT;
+      g.translate(ox, oy);
+      g.rotate(-Math.PI / 14);
+      const stepX = 300;
+      const stepY = 110;
+      for (let yy = -m.height; yy < m.height * 2; yy += stepY) {
+        const shift = (Math.round(yy / stepY) % 2) ? stepX / 2 : 0;
+        for (let xx = -m.width; xx < m.width * 2; xx += stepX) g.fillText(m.watermark, xx + shift, yy);
+      }
+      g.restore();
+    }
+
+    // 表头
+    m.cols.forEach((c) => {
+      const x = ox + c.x;
+      const y = oy + c.y;
+      g.fillStyle = c.today ? '#eef4ff' : '#f7f7f5';
+      g.fillRect(x, y, c.w, c.h);
+      g.fillStyle = c.today ? '#2383e2' : '#37352f';
+      g.font = (c.today ? '600 ' : '500 ') + '13px ' + FONT;
+      g.textAlign = 'center';
+      g.fillText(c.label, x + c.w / 2, y + c.h / 2);
+      g.textAlign = 'left';
+    });
+
+    // 列分隔线
+    g.strokeStyle = '#e9e9e7';
+    g.lineWidth = 1;
+    m.cols.forEach((c) => {
+      const x = Math.round(ox + c.x) + 0.5;
+      g.beginPath();
+      g.moveTo(x, oy + (m.cols[0] ? m.cols[0].y : 0));
+      g.lineTo(x, oy + m.height);
+      g.stroke();
+    });
+
+    // 时间轴
+    g.fillStyle = '#787774';
+    g.font = '12px ' + FONT;
+    m.hours.forEach((hr) => { g.fillText(hr.text, ox + hr.x, oy + hr.y + hr.h / 2); });
+
+    // 事件块
+    m.events.forEach((ev) => {
+      const x = ox + ev.x + 1;
+      const y = oy + ev.y + 1;
+      const w = ev.w - 2;
+      const h = ev.h - 2;
+      if (w < 6 || h < 6) return;
+      const r = Math.min(6, w / 2, h / (2 * SQ_K.e));
+      schedSquircle(g, x, y, w, h, Math.max(1, r));
+      g.fillStyle = ev.bg && !/rgba\(0, 0, 0, 0\)/.test(ev.bg) ? ev.bg : '#f1f1ef';
+      g.fill();
+      g.strokeStyle = 'rgba(15, 15, 15, 0.14)';
+      g.lineWidth = 1;
+      g.stroke();
+      g.save();
+      g.beginPath();
+      g.rect(x + 2, y + 2, w - 4, h - 4);
+      g.clip();
+      const lines = [];
+      if (ev.title) lines.push({ t: ev.title, bold: true });
+      if (ev.time) lines.push({ t: ev.time, bold: false });
+      if (ev.room) lines.push({ t: ev.room, bold: false });
+      ev.extra.forEach((t) => lines.push({ t: t, bold: false }));
+      const LH = 15;
+      let ty = y + 5;
+      lines.forEach((ln) => {
+        g.font = (ln.bold ? '600 ' : '400 ') + '11.5px ' + FONT;
+        g.fillStyle = ev.fg || '#37352f';
+        const wrapped = schedWrap(g, ln.t, w - 10);
+        for (let i = 0; i < wrapped.length; i++) {
+          if (ty + LH > y + h - 2) return;
+          g.fillText(wrapped[i], x + 5, ty + LH / 2);
+          ty += LH;
+        }
+      });
+      g.restore();
+    });
+
+    cv.toBlob((blob) => {
+      if (blob) downloadBlob(blob, schedFileName(m, 'png'));
+    }, 'image/png');
+  }
+
+  /* ---------- 导出：真 xlsx（自己拼的最小 zip，不依赖任何库） ---------- */
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(u8) {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function zipBuild(files) {
+    const enc = new TextEncoder();
+    const parts = files.map((f) => ({ name: enc.encode(f.name), data: f.data }));
+    let localSize = 0;
+    let cdSize = 0;
+    parts.forEach((p) => { localSize += 30 + p.name.length + p.data.length; cdSize += 46 + p.name.length; });
+    const out = new Uint8Array(localSize + cdSize + 22);
+    const dv = new DataView(out.buffer);
+    const now = new Date();
+    const time = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xffff;
+    const date = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
+    const offsets = [];
+    let o = 0;
+    parts.forEach((p) => {
+      const crc = crc32(p.data);
+      offsets.push(o);
+      dv.setUint32(o, 0x04034b50, true); o += 4;
+      dv.setUint16(o, 20, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, time, true); o += 2;
+      dv.setUint16(o, date, true); o += 2;
+      dv.setUint32(o, crc, true); o += 4;
+      dv.setUint32(o, p.data.length, true); o += 4;
+      dv.setUint32(o, p.data.length, true); o += 4;
+      dv.setUint16(o, p.name.length, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      out.set(p.name, o); o += p.name.length;
+      out.set(p.data, o); o += p.data.length;
+    });
+    const cdStart = o;
+    parts.forEach((p, i) => {
+      const crc = crc32(p.data);
+      dv.setUint32(o, 0x02014b50, true); o += 4;
+      dv.setUint16(o, 20, true); o += 2;
+      dv.setUint16(o, 20, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, time, true); o += 2;
+      dv.setUint16(o, date, true); o += 2;
+      dv.setUint32(o, crc, true); o += 4;
+      dv.setUint32(o, p.data.length, true); o += 4;
+      dv.setUint32(o, p.data.length, true); o += 4;
+      dv.setUint16(o, p.name.length, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint16(o, 0, true); o += 2;
+      dv.setUint32(o, 0, true); o += 4;
+      dv.setUint32(o, offsets[i], true); o += 4;
+      out.set(p.name, o); o += p.name.length;
+    });
+    const cdLen = o - cdStart;
+    dv.setUint32(o, 0x06054b50, true); o += 4;
+    dv.setUint16(o, 0, true); o += 2;
+    dv.setUint16(o, 0, true); o += 2;
+    dv.setUint16(o, parts.length, true); o += 2;
+    dv.setUint16(o, parts.length, true); o += 2;
+    dv.setUint32(o, cdLen, true); o += 4;
+    dv.setUint32(o, cdStart, true); o += 4;
+    dv.setUint16(o, 0, true); o += 2;
+    return out;
+  }
+
+  function xEsc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  }
+
+  function xCol(n) {
+    let s = '';
+    while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+
+  function xSheet(rows, opts) {
+    const o = opts || {};
+    const p = [];
+    p.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+    p.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
+    if (o.freeze) {
+      p.push('<sheetViews><sheetView workbookViewId="0"><pane ySplit="' + o.freeze + '" topLeftCell="A' + (o.freeze + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>');
+    }
+    if (o.cols && o.cols.length) {
+      p.push('<cols>' + o.cols.map((c) => '<col min="' + c.min + '" max="' + c.max + '" width="' + c.width + '" customWidth="1"/>').join('') + '</cols>');
+    }
+    p.push('<sheetData>');
+    rows.forEach((row, ri) => {
+      p.push('<row r="' + (ri + 1) + '"' + (row.h ? ' ht="' + row.h + '" customHeight="1"' : '') + '>');
+      (row.cells || []).forEach((c, ci) => {
+        const ref = xCol(ci + 1) + (ri + 1);
+        const s = c.s ? ' s="' + c.s + '"' : '';
+        if (c.v == null || c.v === '') { p.push('<c r="' + ref + '"' + s + '/>'); return; }
+        if (typeof c.v === 'number') { p.push('<c r="' + ref + '"' + s + '><v>' + c.v + '</v></c>'); return; }
+        p.push('<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + xEsc(c.v) + '</t></is></c>');
+      });
+      p.push('</row>');
+    });
+    p.push('</sheetData>');
+    if (o.merges && o.merges.length) {
+      p.push('<mergeCells count="' + o.merges.length + '">' + o.merges.map((mm) => '<mergeCell ref="' + mm + '"/>').join('') + '</mergeCells>');
+    }
+    p.push('</worksheet>');
+    return p.join('');
+  }
+
+  const X_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<fonts count="4">' +
+    '<font><sz val="11"/><color rgb="FF37352F"/><name val="等线"/></font>' +
+    '<font><b/><sz val="14"/><color rgb="FF37352F"/><name val="等线"/></font>' +
+    '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="等线"/></font>' +
+    '<font><b/><sz val="11"/><color rgb="FF37352F"/><name val="等线"/></font>' +
+    '</fonts>' +
+    '<fills count="4">' +
+    '<fill><patternFill patternType="none"/></fill>' +
+    '<fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF2383E2"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F1EF"/><bgColor indexed="64"/></patternFill></fill>' +
+    '</fills>' +
+    '<borders count="2">' +
+    '<border><left/><right/><top/><bottom/><diagonal/></border>' +
+    '<border><left style="thin"><color rgb="FFE3E3E1"/></left><right style="thin"><color rgb="FFE3E3E1"/></right>' +
+    '<top style="thin"><color rgb="FFE3E3E1"/></top><bottom style="thin"><color rgb="FFE3E3E1"/></bottom><diagonal/></border>' +
+    '</borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    '<cellXfs count="6">' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+    '<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '</cellXfs>' +
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+    '</styleSheet>';
+
+  function schedExportXlsx() {
+    const m = schedModel();
+    if (!m || !m.cols.length) return;
+    const SLOT = 30;
+    const startOf = (ev) => { const r = schedRange(ev.time); return r ? r.s : schedParseTime(ev.time); };
+    const endOf = (ev) => { const r = schedRange(ev.time); return r ? r.e : null; };
+
+    let minS = 24 * 60;
+    let maxE = 0;
+    m.events.forEach((ev) => {
+      const s = startOf(ev);
+      if (s == null) return;
+      const e = endOf(ev);
+      minS = Math.min(minS, s);
+      maxE = Math.max(maxE, e != null && e > s ? e : s + SLOT);
+    });
+    if (maxE <= minS) { minS = 7 * 60; maxE = 22 * 60; }
+    const axisS = Math.floor(minS / 60) * 60;
+    const axisE = Math.ceil(maxE / 60) * 60;
+    const slots = Math.max(1, Math.round((axisE - axisS) / SLOT));
+
+    const list = m.events.filter((e) => e.col >= 0);
+    list.sort((a, b) => (a.col - b.col) || ((startOf(a) || 0) - (startOf(b) || 0)));
+
+    const occ = m.cols.map(() => new Array(slots).fill(false));
+    const cellText = {};
+    const merges = [];
+    list.forEach((ev) => {
+      const s = startOf(ev);
+      if (s == null) return;
+      let e = endOf(ev);
+      if (e == null || e <= s) e = s + SLOT;
+      const s0 = Math.max(0, Math.floor((s - axisS) / SLOT));
+      const e0 = Math.min(slots, Math.max(s0 + 1, Math.ceil((e - axisS) / SLOT)));
+      const d = ev.col;
+      const text = [ev.title, ev.time, ev.room].filter(Boolean).join('\n');
+      let free = true;
+      for (let i = s0; i < e0; i++) if (occ[d][i]) { free = false; break; }
+      if (free) {
+        for (let i = s0; i < e0; i++) occ[d][i] = true;
+        cellText[d + ':' + s0] = text;
+        if (e0 - s0 > 1) merges.push(xCol(d + 2) + (s0 + 3) + ':' + xCol(d + 2) + (e0 + 2));
+      } else {
+        let put = -1;
+        for (let i = s0; i < e0; i++) if (!occ[d][i]) { put = i; break; }
+        if (put < 0) put = s0;
+        occ[d][put] = true;
+        const k = d + ':' + put;
+        cellText[k] = cellText[k] ? cellText[k] + '\n—\n' + text : text;
+      }
+    });
+
+    const lastCol = xCol(m.cols.length + 1);
+    const rows1 = [];
+    rows1.push({ h: 30, cells: [{ v: '云谷课表' + (m.range ? ' · ' + m.range : ''), s: 1 }] });
+    const headCells = [{ v: '时间', s: 2 }];
+    m.cols.forEach((c) => headCells.push({ v: c.label, s: 2 }));
+    rows1.push({ h: 24, cells: headCells });
+    for (let i = 0; i < slots; i++) {
+      const cells = [{ v: fmtMin(axisS + i * SLOT), s: 4 }];
+      for (let d = 0; d < m.cols.length; d++) cells.push({ v: cellText[d + ':' + i] || '', s: 3 });
+      rows1.push({ h: 30, cells: cells });
+    }
+
+    const rows2 = [];
+    rows2.push({ h: 30, cells: [{ v: '云谷课表明细' + (m.range ? ' · ' + m.range : ''), s: 1 }] });
+    rows2.push({ h: 24, cells: ['日期', '星期', '开始', '结束', '课程 / 事项', '地点', '类型'].map((t) => ({ v: t, s: 2 })) });
+    list.forEach((ev) => {
+      const s = startOf(ev);
+      const e = endOf(ev);
+      const lab = (m.cols[ev.col] || {}).label || '';
+      const sp = lab.split(/\s+/);
+      rows2.push({ cells: [
+        { v: sp.slice(1).join(' '), s: 5 },
+        { v: sp[0] || '', s: 5 },
+        { v: s != null ? fmtMin(s) : '', s: 5 },
+        { v: e != null ? fmtMin(e) : '', s: 5 },
+        { v: [ev.title].concat(ev.extra).filter(Boolean).join(' / '), s: 3 },
+        { v: ev.room || '', s: 3 },
+        { v: KIND_LABEL[ev.kind] || '', s: 5 },
+      ] });
+    });
+
+    const enc = new TextEncoder();
+    const files = [
+      { name: '[Content_Types].xml', data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>') },
+      { name: '_rels/.rels', data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
+      { name: 'xl/workbook.xml', data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="课表" sheetId="1" r:id="rId1"/><sheet name="明细" sheetId="2" r:id="rId2"/></sheets></workbook>') },
+      { name: 'xl/_rels/workbook.xml.rels', data: enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>') },
+      { name: 'xl/styles.xml', data: enc.encode(X_STYLES) },
+      { name: 'xl/worksheets/sheet1.xml', data: enc.encode(xSheet(rows1, {
+        freeze: 2,
+        cols: [{ min: 1, max: 1, width: 10 }].concat([{ min: 2, max: m.cols.length + 1, width: 24 }]),
+        merges: ['A1:' + lastCol + '1'].concat(merges),
+      })) },
+      { name: 'xl/worksheets/sheet2.xml', data: enc.encode(xSheet(rows2, {
+        freeze: 2,
+        cols: [{ min: 1, max: 1, width: 12 }, { min: 2, max: 2, width: 10 }, { min: 3, max: 4, width: 8 },
+               { min: 5, max: 5, width: 40 }, { min: 6, max: 6, width: 16 }, { min: 7, max: 7, width: 8 }],
+        merges: ['A1:G1'],
+      })) },
+    ];
+    const bytes = zipBuild(files);
+    downloadBlob(
+      new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      schedFileName(m, 'xlsx')
+    );
+  }
+
+  /* ---------- 课表工具条上的按钮 ---------- */
+  function schedCloseMenu() {
+    if (SCHED.menu) { SCHED.menu.remove(); SCHED.menu = null; }
+  }
+
+  function schedTeardown() {
+    schedCloseMenu();
+    if (SCHED.btn) { SCHED.btn.remove(); SCHED.btn = null; }
+  }
+
+  function schedToggleMenu() {
+    if (SCHED.menu && SCHED.menu.isConnected) { schedCloseMenu(); return; }
+    const btn = SCHED.btn;
+    if (!btn) return;
+    const wrap = doc.createElement('div');
+    wrap.className = 'yts-menu-wrap';
+    const menu = doc.createElement('div');
+    menu.className = 'yts-export-menu';
+    [['xlsx', '导出 Excel（.xlsx）'], ['png', '下载课表图片（.png）']].forEach(([key, label]) => {
+      const it = doc.createElement('button');
+      it.type = 'button';
+      it.className = 'yts-export-item';
+      it.textContent = label;
+      it.addEventListener('click', () => {
+        schedCloseMenu();
+        if (key === 'xlsx') schedExportXlsx(); else schedExportPng();
+      });
+      menu.appendChild(it);
+    });
+    wrap.appendChild(menu);
+    doc.body.appendChild(wrap);
+    const r = btn.getBoundingClientRect();
+    const w = wrap.offsetWidth || 200;
+    wrap.style.top = Math.round(r.bottom + 6) + 'px';
+    wrap.style.left = Math.max(8, Math.round(r.right - w)) + 'px';
+    SCHED.menu = wrap;
+  }
+
+  function schedEnsure() {
+    if (!state.enabled || routeOf() !== 'schoolcal' || !doc.body) { schedTeardown(); return; }
+    // 平台有四个视图按钮（日历 / 列表 / 表格 / 网格），只留日历那个
+    const box = doc.querySelector('[class*="tabbleCheck___"]');
+    if (box) {
+      const items = box.querySelectorAll('[class*="viewToggleItem___"]');
+      if (items.length && !/cur___/.test((items[0].className || '').toString())) {
+        try { items[0].click(); } catch (e) { /* 忽略 */ }
+      }
+    }
+    const cluster = doc.querySelector('[class*="studentToolbarActions___"]');
+    if (!cluster) return;
+    if (!SCHED.btn || !SCHED.btn.isConnected || SCHED.btn.parentNode !== cluster) {
+      if (SCHED.btn) SCHED.btn.remove();
+      const btn = doc.createElement('span');
+      btn.className = 'yts-export-btn';
+      btn.setAttribute('role', 'button');
+      btn.setAttribute('tabindex', '0');
+      btn.innerHTML = '<span>导出</span>' + ICON_CARET;
+      btn.addEventListener('click', (e) => { e.stopPropagation(); schedToggleMenu(); });
+      cluster.appendChild(btn);
+      SCHED.btn = btn;
+    }
+    if (SCHED.menu && !SCHED.menu.isConnected) SCHED.menu = null;
+  }
+
+  /* =====================================================================
+   * 问题反馈：点开先选「云谷课堂」还是「美化插件」
+   * ===================================================================== */
+  const FB = { menu: null };
+  const FEEDBACK_MAIL = 'raymond.dengruihan@yungu.org';
+
+  function fbClose() {
+    if (FB.menu) { FB.menu.remove(); FB.menu = null; }
+  }
+
+  function fbOpenMail() {
+    const subject = encodeURIComponent('云谷课堂美化插件 · 问题反馈');
+    const body = encodeURIComponent('页面：' + location.href + '\n\n问题描述：\n');
+    const a = doc.createElement('a');
+    a.href = 'mailto:' + FEEDBACK_MAIL + '?subject=' + subject + '&body=' + body;
+    a.style.display = 'none';
+    (doc.body || doc.documentElement).appendChild(a);
+    a.click();
+    setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a); }, 2000);
+  }
+
+  // 平台反馈页的 route 参数：只有少数板块有专属值，其余一律 task（与平台自身行为一致）
+  function fbRouteParam() {
+    const h = location.hash || '';
+    if (/^#\/(taskCalendar|calendar|schoolcalendar)(\?|$)/.test(h)) return 'calendar';
+    if (/^#\/student\/course/.test(h)) return 'course';
+    if (/^#\/archives/.test(h)) return 'archives';
+    return 'task';
+  }
+
+  // 平台按钮绑的是 React 的合成事件，合成 click() 触发不了，所以这里自己拼链接开新标签
+  function fbOpenPlatform() {
+    const a = doc.createElement('a');
+    a.href = 'https://leave.yungu.org/feedBack#/?url=' + location.href + '&&route=' + fbRouteParam();
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    (doc.body || doc.documentElement).appendChild(a);
+    a.click();
+    setTimeout(() => { if (a.parentNode) a.parentNode.removeChild(a); }, 2000);
+  }
+
+  function fbToggle(btn) {
+    if (FB.menu && FB.menu.isConnected) { fbClose(); return; }
+    const wrap = doc.createElement('div');
+    wrap.className = 'yts-menu-wrap';
+    const menu = doc.createElement('div');
+    menu.className = 'yts-fb-menu';
+    [['platform', '云谷课堂问题反馈'], ['plugin', '美化插件问题反馈']].forEach(([key, label]) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'yts-fb-item';
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        fbClose();
+        if (key === 'plugin') fbOpenMail(); else fbOpenPlatform();
+      });
+      menu.appendChild(b);
+    });
+    wrap.appendChild(menu);
+    doc.body.appendChild(wrap);
+    const r = btn.getBoundingClientRect();
+    const w = wrap.offsetWidth || 190;
+    wrap.style.left = Math.max(8, Math.round(r.right - w)) + 'px';
+    wrap.style.top = Math.round(r.bottom + 8) + 'px';
+    FB.menu = wrap;
+  }
+
+  function fbEnsure() {
+    if (!isTop || !doc.body) return;
+    const btn = doc.querySelector('[class*="publicService_feedbackBtn"]');
+    if (!btn || btn.dataset.ytsFb) return;
+    btn.dataset.ytsFb = '1';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fbToggle(btn);
+    }, true);
+  }
+
+  // 两个菜单都在点外面时收起
+  doc.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (SCHED.menu && SCHED.menu.isConnected && !SCHED.menu.contains(t) && !t.closest('.yts-export-btn')) schedCloseMenu();
+    if (FB.menu && FB.menu.isConnected && !FB.menu.contains(t) && !t.closest('[class*="publicService_feedbackBtn"]')) fbClose();
+  }, true);
+
+  /* =====================================================================
+   * 深色模式巡检：把还停在浅色配色的文字 / 图标标出来，交给 CSS 统一改色
+   * ===================================================================== */
+  const ink = { at: 0 };
+
+  function lumOf(str) {
+    const m = /rgba?\(([^)]+)\)/.exec(str || '');
+    if (!m) return null;
+    const p = m[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+    if (p.length < 3 || p.some((v) => !Number.isFinite(v))) return null;
+    const f = (v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(p[0]) + 0.7152 * f(p[1]) + 0.0722 * f(p[2]);
+  }
+
+  // 往上找第一个不透明的底色；碰到图片底就放弃判断（宁可漏掉也不误改）
+  function inkBgLum(el) {
+    let n = el;
+    while (n && n !== doc.documentElement) {
+      const s = getComputedStyle(n);
+      const bi = s.backgroundImage;
+      if (bi && bi !== 'none' && /url\(/.test(bi)) return null;
+      if (s.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor)) return lumOf(s.backgroundColor);
+      if (bi && bi !== 'none') {
+        const m = /rgba?\([^)]+\)/.exec(bi);
+        if (m) return lumOf(m[0]);
+      }
+      n = n.parentElement;
+    }
+    return lumOf(getComputedStyle(doc.body).backgroundColor);
+  }
+
+  function inkScan() {
+    if (!state.enabled || !state.dark || !doc.body) return;
+    const all = doc.body.querySelectorAll('*');
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (el.hasAttribute('data-yts-dim')) continue;
+      if (el.closest && el.closest('[class*="yts-"]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) < 0.2) continue;
+      const tag = el.tagName.toLowerCase();
+      let bad = false;
+      if (tag === 'svg' || tag === 'path' || tag === 'use' || tag === 'rect' || tag === 'circle' || tag === 'polygon') {
+        const fl = lumOf(s.fill);
+        bad = fl !== null && fl < 0.25;
+      } else {
+        let hasText = false;
+        for (let k = 0; k < el.childNodes.length; k++) {
+          const nd = el.childNodes[k];
+          if (nd.nodeType === 3 && nd.textContent.trim()) { hasText = true; break; }
+        }
+        if (hasText) { const cl = lumOf(s.color); bad = cl !== null && cl < 0.25; }
+      }
+      if (!bad) continue;
+      const bg = inkBgLum(el);
+      if (bg === null || bg > 0.2) continue;
+      el.setAttribute('data-yts-dim', '1');
+    }
+  }
+
+  function inkEnsure() {
+    if (!state.enabled || !state.dark) return;
+    const now = Date.now();
+    if (now - ink.at < 2500) return;
+    ink.at = now;
+    inkScan();
+  }
+
   /* ---------- 调度 ---------- */
   function run() {
     timer = 0;
@@ -2314,6 +3110,9 @@
     noticeEnsure();
     ensurePopoverRow();
     hideInsightsNav();
+    fbEnsure();
+    inkEnsure();
+    if (redirectTaskCalendar()) return;
     if (state.dark) scheduleInk();
     const route = routeOf();
     if (route === 'insights' && !state.insights && isTop) {
@@ -2322,13 +3121,14 @@
       return;
     }
     if (route !== 'task') {
+      if (route !== 'schoolcal') schedTeardown();
       // 其他页面：不要工具条和倒计时，只做这些页面自己的排版
       // （keepFab：悬浮开关本来就该留在这些页面上，不要每次都拆掉重建）
       teardown(true);
       if (!doc.body) return;
       if (route === 'detail') markAccents(doc.querySelector('.student-task-rich-text'));
       else if (route === 'insights') markAccents(doc.querySelector('[class*="detail_content-"]'));
-      else if (route === 'schoolcal') markCalEvents();
+      else if (route === 'schoolcal') { markCalEvents(); schedEnsure(); }
       xqEnsure();
       ensureFab();
       return;
