@@ -798,7 +798,8 @@ html.yts-frame.yts-on .yts-hidden {
 /* 卡片内部：左标题 / 右三列（倒计时 · 截止 · 状态） */
 html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 108px 150px 116px;
+  /* 第 4、5 列给评论数 / 目标标记，用 auto：没有内容时自己塌成 0，不占地方 */
+  grid-template-columns: minmax(0, 1fr) 108px 150px auto auto 116px;
   align-items: center;
   column-gap: 16px;
   height: auto !important;
@@ -958,17 +959,38 @@ html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals_
 
 html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"][data-yts-has],
 html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"][data-yts-has] {
-  display: block !important;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 4px;
+  /* 平台给这两块写死了 73px / 211px 的宽度，内容很少也拉满一整条 */
+  width: auto !important;
+  max-width: 190px;
+  height: 24px;
+  padding: 0 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--yts-hover) !important;
+  color: var(--yts-text-2) !important;
+  font-size: 12px !important;
+  font-weight: 600;
+  line-height: 24px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"][data-yts-has] {
   grid-column: 4;
   justify-self: end;
-  color: var(--yts-accent) !important;
-  font-size: 12px !important;
-  white-space: nowrap;
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"][data-yts-has] {
+  grid-column: 5;
+  justify-self: end;
 }
 
 /* 状态胶囊 */
 html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="status___"] {
-  grid-column: 4;
+  grid-column: 6;
   justify-self: end;
   width: auto !important;
   min-width: 0;

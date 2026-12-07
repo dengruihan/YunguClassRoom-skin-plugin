@@ -52,7 +52,9 @@
   const HEAD = '[class*="taskHead___"]';
   const TABBAR = '[class*="tabbar___"]';
   const CONTENT = '[class*="taskContent___"]';
-  const DONE = /已交|已确认|已归档|已上交/;
+  // 界面切成英文后状态文案也变了（To submit / Submitted / Confirmed / Archived），
+  // 两套语言都要认；带 not 的（Not Submitted）不能算已完成
+  const DONE = /已交|已确认|已归档|已上交|(?<!not\s)(submitted|confirmed|archived)/i;
   const DAY = 86400000;
   const PAGE = 10;
   const SUBMIT_TTL = 10 * 60 * 1000;
