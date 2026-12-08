@@ -1242,6 +1242,16 @@
     return (st && Number(st.total)) || 0;
   }
 
+  // 桥没起来（拿不到平台总数）时退回当前页卡片的数量
+  function domTotal() {
+    return doc.querySelectorAll(CARD).length;
+  }
+
+  // 工具条右侧只写总数
+  function countLabel(n) {
+    return n > 0 ? '共 ' + n + ' 项' : '';
+  }
+
   /* ---------- 课程筛选 ---------- */
   const course = { list: [], sig: '', loading: false };
 
@@ -1400,13 +1410,10 @@
       } else if (sort.error) {
         label = '排序失败：' + sort.error;
       } else if (state.sort === 'default' && !state.course) {
-        label = platformTotal() ? '共 ' + platformTotal() + ' 项' : '';
+        label = countLabel(platformTotal() || domTotal());
       } else {
-        const name = (SORTS.find((s) => s.key === state.sort) || {}).label || '';
-        label = '共 ' + sort.total + ' 项';
-        if (state.sort !== 'default') label += ' · 按' + name + (state.sortDir === 'asc' ? '从早到晚' : '从新到旧');
-        if (state.course) label += ' · ' + state.course;
-        if (sort.missing) label += ' · ' + sort.missing + ' 项没有提交时间，排在最后';
+        // 这里只写总数：课程名和排序方式都不写，排序状态看左边的排序按钮
+        label = countLabel(sort.total || domTotal());
         showPager = sort.pages > 1;
       }
       setText(parts.sum, label);

@@ -260,9 +260,11 @@ html.yts-frame.yts-on.yts-route-task [class*="searchMain___"] {
   margin-left: auto;
 }
 
-/* 已交 / 已归档页签的搜索框 */
-html.yts-frame.yts-on.yts-route-task .ant-input,
+/* 已交 / 已归档页签的搜索框：胶囊只画外层（affix-wrapper）这一圈 */
 html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
   height: 34px !important;
   padding: 0 12px !important;
   background: var(--yts-glass) !important;
@@ -276,9 +278,57 @@ html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper {
   transition: border-color 0.2s ease, background 0.2s ease;
 }
 
+/* 不在 affix-wrapper 里的裸输入框：自己画一圈 */
+html.yts-frame.yts-on.yts-route-task .ant-input {
+  height: 34px !important;
+  padding: 0 12px !important;
+  background: var(--yts-glass) !important;
+  -webkit-backdrop-filter: var(--yts-blur);
+  backdrop-filter: var(--yts-blur);
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  color: var(--yts-text) !important;
+  font-size: 13px !important;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+/* 平台的搜索框只占容器一半（另一半是课程下拉，被我们隐藏了）：让它撑满，占位符才不会被截断 */
+html.yts-frame.yts-on.yts-route-task [class*="searchMain___"] .ant-input-affix-wrapper {
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 140px;
+}
+
+/* 嵌在 affix-wrapper 里的 input：边框和底色全部收掉，不要里外两层 */
+html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper .ant-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: auto !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none !important;
+  color: inherit !important;
+  font-size: inherit !important;
+  line-height: 1.4;
+  outline: none;
+}
+
 html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper:hover,
 html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper:focus-within {
   border-color: var(--yts-border-strong) !important;
+}
+
+html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper .ant-input:hover,
+html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper .ant-input:focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none;
 }
 
 html.yts-frame.yts-on.yts-route-task .ant-input::placeholder {

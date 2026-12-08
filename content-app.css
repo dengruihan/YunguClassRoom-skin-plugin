@@ -391,6 +391,14 @@ html.yts-on.yts-app .ant-picker {
   color: var(--yts-text) !important;
 }
 
+/* 嵌在 affix-wrapper 里的 input 不再画第二层边框 / 底色 */
+html.yts-on.yts-app .ant-input-affix-wrapper .ant-input {
+  background: transparent !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
 html.yts-on.yts-app .ant-input::placeholder,
 html.yts-on.yts-app .ant-select-selection__placeholder,
 html.yts-on.yts-app .ant-select-arrow,
