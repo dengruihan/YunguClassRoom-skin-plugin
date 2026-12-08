@@ -2266,4 +2266,11 @@ html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
   height: 100% !important;
 }
 
+/* 根容器 PCTaskBox 自带 padding: 0.5px 0 22px —— 页面最下端那 22px 是纯空白，
+   不带任何信息，还从列表区扣掉 22px 高度。底部归零，顶部 0.5px 是平台防 margin
+   塌陷用的，保留。 */
+html.yts-frame.yts-on.yts-route-task [class*="PCTaskBox___"] {
+  padding-bottom: 0 !important;
+}
+
 
