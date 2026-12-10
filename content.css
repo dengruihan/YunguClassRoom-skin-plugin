@@ -27,7 +27,11 @@
 .yts-bar,
 .yts-empty,
 .yts-fab,
-.yts-tab-ind {
+.yts-tab-ind,
+.yts-groove,
+.yts-nav-slider,
+.yts-chip-ind,
+.yts-progress {
   display: none !important;
 }
 
@@ -73,6 +77,15 @@ html.yts-on {
   /* 缓动 */
   --yts-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --yts-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* 动效：时长 / 缓动。弹簧曲线 --yts-spring 由 content.js 注入（不支持 linear() 时用这里的兜底） */
+  --yts-d-micro: 140ms;
+  --yts-d-sec: 240ms;
+  --yts-d-out: 150ms;
+  --yts-d-in: 320ms;
+  --yts-d-slide: 460ms;
+  --yts-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --yts-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
 
 html.yts-on.yts-dark {
@@ -185,11 +198,22 @@ html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] {
   flex: none;
   height: 36px !important;
   padding: 3px !important;
-  background: var(--yts-hover) !important;
+  background: linear-gradient(180deg, rgba(15, 15, 15, 0.055), rgba(15, 15, 15, 0.03)) !important;
   border: 0 !important;
   border-radius: 999px !important;
-  box-shadow: none !important;
-  overflow: hidden;
+  box-shadow:
+    inset 0 1.5px 3px rgba(15, 15, 15, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(15, 15, 15, 0.04) !important;
+  overflow: visible;
+}
+
+html.yts-frame.yts-on.yts-route-task.yts-dark [class*="tabbar___"] {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0.24)) !important;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.3) !important;
 }
 
 html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li {
@@ -231,16 +255,24 @@ html.yts-frame.yts-on.yts-route-task .yts-tab-ind {
   z-index: 0;
   width: 60px;
   height: 30px;
-  background: var(--yts-surface);
-  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.1), 0 0 0 1px var(--yts-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.7));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(15, 15, 15, 0.1),
+    0 5px 12px -4px rgba(15, 15, 15, 0.16);
   border-radius: 999px;
-  transition: transform 0.32s var(--yts-ease), width 0.32s var(--yts-ease);
+  transition: transform var(--yts-d-slide) var(--yts-spring), width var(--yts-d-slide) var(--yts-spring);
   will-change: transform, width;
 }
 
 html.yts-frame.yts-on.yts-route-task.yts-dark .yts-tab-ind {
-  background: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--yts-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 6px 14px -4px rgba(0, 0, 0, 0.55);
 }
 
 /* 平台自带的筛选（全部/延迟、课程下拉、排序下拉）隐藏：统一用插件自己那套 */
@@ -414,9 +446,46 @@ html.yts-frame.yts-on.yts-route-task .yts-chip:active {
   transform: scale(0.95);
 }
 
-html.yts-frame.yts-on.yts-route-task .yts-chip[aria-pressed="true"] {
-  background: var(--yts-text);
+html.yts-frame.yts-on.yts-route-task .yts-chip[aria-pressed="true"],
+html.yts-frame.yts-on.yts-route-task .yts-chip[aria-pressed="true"]:hover {
+  background: transparent;
   color: var(--yts-bg);
+}
+
+/* 筛选胶囊：选中底是一块会滑的深色玻璃（位置由 content.js 量） */
+html.yts-frame.yts-on.yts-route-task .yts-chips {
+  position: relative;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip {
+  position: relative;
+  z-index: 1;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip-ind {
+  display: block !important;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--yts-text);
+  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.16), 0 4px 10px -4px rgba(15, 15, 15, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--yts-d-slide) var(--yts-spring),
+    width var(--yts-d-slide) var(--yts-spring),
+    opacity 160ms ease;
+  will-change: transform;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip-ind.is-init {
+  transition: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-chip-ind.is-in {
+  opacity: 1;
 }
 
 html.yts-frame.yts-on.yts-route-task .yts-chip-n {
@@ -2273,4 +2342,198 @@ html.yts-frame.yts-on.yts-route-task [class*="PCTaskBox___"] {
   padding-bottom: 0 !important;
 }
 
+
+
+/* =====================================================================
+ * 板块之间的衔接：页签方向滑动 / 筛选排序翻页的 FLIP / 数字跳动
+ * ===================================================================== */
+
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] {
+  position: relative;
+}
+
+/* 页签切换：旧分组朝反方向滑出，新分组从另一侧滑进来（--yts-dir 由 JS 给） */
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"].yts-list-out {
+  opacity: 0;
+  transform: translateX(calc(var(--yts-dir, 1) * -28px));
+  transition: opacity 150ms ease, transform 150ms var(--yts-ease-in);
+}
+
+@keyframes yts-list-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--yts-dir, 1) * 28px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"].yts-list-in {
+  animation: yts-list-in 320ms var(--yts-ease-out) backwards;
+  animation-delay: calc(var(--yts-g, 0) * 28ms);
+}
+
+/* 没有分组的页签（已交 / 已归档）：整张列表一起滑进来 */
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"].yts-list-in {
+  animation: yts-list-in 320ms var(--yts-ease-out) backwards;
+}
+
+/* 整组列表在动的时候，卡片自己不要再各自入场（一次只动一个层级） */
+html.yts-frame.yts-on.yts-route-task.yts-list-anim [class*="studentTabCardBox___"] {
+  animation: none !important;
+}
+
+/* FLIP：新出现的卡片淡入上浮 */
+@keyframes yts-flip-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"].yts-flip-in {
+  animation: yts-flip-in 0.42s var(--yts-ease-out) backwards;
+  animation-delay: calc(var(--yts-i, 0) * 24ms);
+}
+
+/* 等平台重绘完再 FLIP：这段时间里新卡片先不播入场动画 */
+html.yts-frame.yts-on.yts-route-task.yts-flip-pending [class*="studentTabCardBox___"] {
+  animation: none !important;
+}
+
+/* 被筛掉的卡片：脱离文档流，原地缩小淡出 */
+html.yts-frame.yts-on [class*="studentTabCardBox___"].yts-flip-out {
+  position: absolute !important;
+  z-index: 0;
+  margin: 0 !important;
+  opacity: 0;
+  scale: 0.97;
+  pointer-events: none;
+  transition: opacity 170ms ease, scale 170ms ease;
+}
+
+/* 文案 / 数字换值时轻轻跳一下 */
+@keyframes yts-tick {
+  from {
+    opacity: 0.3;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-tick {
+  animation: yts-tick 260ms var(--yts-ease-out);
+}
+
+/* =====================================================================
+ * 任务详情页入场：整页淡入，标题栏和两栏内容依次升起
+ * ===================================================================== */
+
+html.yts-on.yts-route-detail body {
+  animation: yts-fade 240ms ease both;
+}
+
+html.yts-on.yts-route-detail .student-task-header {
+  animation: yts-rise 340ms var(--yts-ease-out) both;
+}
+
+html.yts-on.yts-route-detail .student-task-description {
+  animation: yts-rise 440ms var(--yts-ease-out) 70ms both;
+}
+
+html.yts-on.yts-route-detail .student-task-results {
+  animation: yts-rise 440ms var(--yts-ease-out) 150ms both;
+}
+
+/* =====================================================================
+ * 动效档位（<html data-yts-motion>）与系统的「减少动态效果」
+ * ===================================================================== */
+
+@keyframes yts-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 关闭：什么都不动 */
+html.yts-on[data-yts-motion="off"],
+html.yts-on[data-yts-motion="off"] *,
+html.yts-on[data-yts-motion="off"] *::before,
+html.yts-on[data-yts-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+html.yts-on[data-yts-motion="off"].yts-page-pending [class*="PcParentStudentLayout_content-"] > * {
+  opacity: 1 !important;
+}
+
+/* 精简：位移和形变都去掉，只留淡变 */
+html.yts-on[data-yts-motion="lite"] .yts-nav-slider,
+html.yts-on[data-yts-motion="lite"] .yts-tab-ind,
+html.yts-on[data-yts-motion="lite"] .yts-chip-ind {
+  transition: opacity 160ms ease !important;
+}
+
+html.yts-on[data-yts-motion="lite"] .yts-nav-slider.is-moving {
+  animation: none !important;
+}
+
+html.yts-on[data-yts-motion="lite"] .yts-list-in,
+html.yts-on[data-yts-motion="lite"] .yts-flip-in,
+html.yts-on[data-yts-motion="lite"] .yts-page-enter,
+html.yts-on[data-yts-motion="lite"] .yts-pop-in {
+  animation-name: yts-fade !important;
+  animation-delay: 0s !important;
+}
+
+html.yts-on[data-yts-motion="lite"] .yts-page-leave {
+  animation-name: yts-fade-out !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.yts-on .yts-nav-slider,
+  html.yts-on .yts-tab-ind,
+  html.yts-on .yts-chip-ind {
+    transition: opacity 160ms ease !important;
+  }
+
+  html.yts-on .yts-nav-slider.is-moving,
+  html.yts-on .yts-list-in,
+  html.yts-on .yts-flip-in,
+  html.yts-on .yts-page-enter,
+  html.yts-on .yts-pop-in {
+    animation-name: yts-fade !important;
+    animation-delay: 0s !important;
+  }
+
+  html.yts-on .yts-page-leave {
+    animation-name: yts-fade-out !important;
+  }
+
+  html.yts-on [class*="studentTabCardBox___"],
+  html.yts-on [class*="timelineSegment___"],
+  html.yts-on [class*="pointRoutine___"] {
+    animation-name: yts-fade !important;
+    animation-delay: 0s !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
 

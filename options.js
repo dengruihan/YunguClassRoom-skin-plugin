@@ -23,8 +23,10 @@
     splash: true,
     splashEvery: 'always',
     insights: false,
+    motion: 'full',
   };
   const SPLASH_EVERY = ['always', 'daily', 'session'];
+  const MOTIONS = ['full', 'lite', 'off'];
   const THEMES = ['system', 'light', 'dark'];
   const SORTS = ['default', 'submit', 'deadline', 'publish'];
   const YUNGU = [
@@ -41,6 +43,7 @@
 
   const $ = (id) => document.getElementById(id);
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const reduceMq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const frame = $('modalFrame');
 
   let settings = Object.assign({}, DEFAULT);
@@ -62,6 +65,7 @@
     if (typeof out.splash !== 'boolean') out.splash = true;
     if (!SPLASH_EVERY.includes(out.splashEvery)) out.splashEvery = 'always';
     out.insights = out.insights === true;
+    if (!MOTIONS.includes(out.motion)) out.motion = 'full';
     return out;
   }
 
@@ -92,8 +96,12 @@
     segSet('themeSeg', settings.theme);
     segSet('sortSeg', settings.sort);
     segSet('dirSeg', settings.sortDir);
+    segSet('motionSeg', settings.motion);
     segSet('langSeg', lang);
     document.documentElement.dataset.theme = effectiveDark(settings.theme) ? 'dark' : 'light';
+    $('motionHint').textContent = reduceMq.matches
+      ? '系统开了「减少动态效果」，这里按「精简」处理'
+      : '页面切换、侧栏滑块、列表重排的过渡动画；关掉后全部立即完成';
     $('themeHint').textContent = settings.theme === 'system'
       ? '跟随系统：系统外观现在是' + (mq.matches ? '深色' : '浅色') + '，云谷课堂跟着变'
       : '已固定为' + (settings.theme === 'dark' ? '深色' : '浅色') + '，不随系统变化';
@@ -417,6 +425,14 @@
     const b = e.target.closest('button');
     if (!b || !b.dataset.v) return;
     settings.splashEvery = b.dataset.v;
+    save();
+    render();
+  });
+
+  $('motionSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !b.dataset.v) return;
+    settings.motion = b.dataset.v;
     save();
     render();
   });

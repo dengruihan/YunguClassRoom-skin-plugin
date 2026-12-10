@@ -44,6 +44,7 @@
     splashEvery: 'always',
     view: 'card',
     insights: false,
+    motion: 'full',
   };
   const hasExt = typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
 
@@ -82,6 +83,7 @@
     splashEvery: 'always',
     view: 'card',
     insights: false,
+    motion: 'full',
     course: '',
     filter: 'all',
     sort: 'default',
@@ -164,10 +166,31 @@
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' + inner + '</svg>';
   }
 
+  // 阻尼弹簧的位移曲线，采样成 linear()：给滑块和卡片重排用
+  function springEasing(duration, stiffness, damping, steps) {
+    const w = Math.sqrt(stiffness);
+    const z = damping / (2 * w);
+    const wd = w * Math.sqrt(Math.max(0.0001, 1 - z * z));
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * duration;
+      const v = 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+      pts.push(+v.toFixed(4));
+    }
+    pts[0] = 0;
+    pts[steps] = 1;
+    return 'linear(' + pts.join(', ') + ')';
+  }
+
   function injectTokens() {
     if (!root || root.__ytsTokens) return;
     root.__ytsTokens = true;
     const css = [];
+    // 浏览器不支持 linear() 时退回一条带轻微回弹的贝塞尔
+    const spring = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('transition-timing-function', 'linear(0, 1)')
+      ? springEasing(0.46, 300, 26, 24)
+      : 'cubic-bezier(0.34, 1.36, 0.64, 1)';
+    css.push('--yts-spring:' + spring);
     SQ_RADII.forEach((r) => {
       const s = sqSlice(r);
       const size = s * 2 + 16;
@@ -199,6 +222,7 @@
     if (out.sortDir !== 'asc' && out.sortDir !== 'desc') out.sortDir = 'desc';
     if (out.view !== 'card' && out.view !== 'row') out.view = 'card';
     out.insights = out.insights === true;
+    if (!MOTIONS.some((x) => x.key === out.motion)) out.motion = 'full';
     // 启动动画的两项也要原样带回来：写设置时漏掉它们会被重置成默认
     if (typeof out.splash !== 'boolean') out.splash = true;
     if (out.splashEvery !== 'daily' && out.splashEvery !== 'session') out.splashEvery = 'always';
@@ -274,6 +298,7 @@
       splashEvery: state.splashEvery,
       view: state.view,
       insights: state.insights,
+      motion: state.motion,
     };
     mirror(payload);
     if (hasExt) {
@@ -294,6 +319,7 @@
     state.splashEvery = s.splashEvery;
     state.view = 'card';
     state.insights = !!s.insights;
+    state.motion = s.motion;
   }
 
   // 深色模式要连外层外壳一起压暗，所以把状态同步到顶层文档
@@ -306,6 +332,8 @@
       el.classList.toggle('yts-on', !!state.enabled);
       el.classList.toggle('yts-dark', !!state.enabled && !!state.dark);
       el.classList.toggle('yts-hide-insights', !!state.enabled && !state.insights);
+      const lv = motionLevel();
+      if (el.dataset.ytsMotion !== lv) el.dataset.ytsMotion = lv;
     } catch (e) { /* 跨域时忽略 */ }
   }
 
@@ -315,10 +343,13 @@
     root.classList.toggle('yts-dark', on && !!state.dark);
     if (root.dataset.ytsView !== state.view) root.dataset.ytsView = state.view;
     root.classList.toggle('yts-hide-insights', on && !state.insights);
+    const lv = motionLevel();
+    if (root.dataset.ytsMotion !== lv) root.dataset.ytsMotion = lv;
     syncTop();
     syncRoute();
     if (on && state.dark) scheduleInk();
     else clearInk();
+    if (!on) pageCancel();
     schedule();
   }
 
@@ -328,9 +359,25 @@
       const raw = changes[KEY].newValue || {};
       const s = normalize(raw);
       mirror(s);
-      adopt(s);
-      applySettings();
       healStorage(raw, s);
+      const lookChanged = !!s.enabled !== !!state.enabled || effectiveDark(s.theme) !== !!state.dark;
+      if (!lookChanged) {
+        adopt(s);
+        applySettings();
+        return;
+      }
+      if (!isTop) {
+        // 顶层正在做整页扩散：先别动，等它来喊；等不到就自己切
+        const wasDark = !!state.dark;
+        const wasOn = !!state.enabled;
+        adopt(s);
+        state.dark = wasDark;
+        state.enabled = wasOn;
+        if (themeDefer) clearTimeout(themeDefer);
+        themeDefer = setTimeout(() => { themeDefer = 0; adopt(s); applySettings(); }, 260);
+        return;
+      }
+      themeReveal(() => { adopt(s); applySettings(); });
     });
   }
   window.addEventListener('yts-settings', (e) => {
@@ -351,6 +398,10 @@
     if (state.theme !== 'system') return;
     const d = systemDark();
     if (d === !!state.dark) return;
+    if (isTop) {
+      themeReveal(() => { state.dark = d; applySettings(); writeSettings(); });
+      return;
+    }
     state.dark = d;
     applySettings();
     writeSettings();
@@ -1221,6 +1272,8 @@
     state.sort = key;
     state.page = 1;
     writeSettings();
+    flipCapture();
+    flipPending();
     refreshSort(true);
   }
 
@@ -1228,12 +1281,16 @@
     state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
     state.page = 1;
     writeSettings();
+    flipCapture();
+    flipPending();
     refreshSort(true);
   }
 
   function gotoPage(n) {
     if (n < 1 || n > sort.pages || n === state.page) return;
     state.page = n;
+    flipCapture();
+    flipPending();
     refreshSort(true);
   }
 
@@ -1317,6 +1374,7 @@
     state.course = v;
     state.page = 1;
     if (isTodoTab()) applyFilter();
+    else { flipCapture(); flipPending(); }
     refreshSort(true);
     renderBar();
   }
@@ -1416,11 +1474,11 @@
         label = countLabel(sort.total || domTotal());
         showPager = sort.pages > 1;
       }
-      setText(parts.sum, label);
+      tickText(parts.sum, label);
     }
     if (parts.pager.hidden !== !showPager) parts.pager.hidden = !showPager;
     if (showPager) {
-      setText(parts.num, state.page + ' / ' + sort.pages);
+      tickText(parts.num, state.page + ' / ' + sort.pages);
       const prevOff = state.page <= 1;
       const nextOff = state.page >= sort.pages;
       if (parts.prev.disabled !== prevOff) parts.prev.disabled = prevOff;
@@ -1464,6 +1522,9 @@
 
   function applyFilter() {
     const key = state.filter;
+    const sig = key + '|' + state.course;
+    const changed = root.dataset.ytsFilterSig !== undefined && root.dataset.ytsFilterSig !== sig;
+    if (changed) flipCapture();
     if (root.dataset.ytsFilter !== key) root.dataset.ytsFilter = key;
     const counts = { all: 0, today: 0, tomorrow: 0, week: 0, overdue: 0 };
     let shown = 0;
@@ -1475,6 +1536,7 @@
 
     groups.forEach((group) => {
       let n = 0;
+      let leaving = 0;
       group.querySelectorAll(CARD).forEach((box) => {
         const b = box.dataset.ytsBucket || 'none';
         const courseOk = !state.course || cardCourse(box) === state.course;
@@ -1491,15 +1553,35 @@
             ? (b === 'today' || b === 'tomorrow' || b === 'week')
             : b === key;
         const show = courseOk && byTime;
-        box.classList.toggle('yts-hidden', !show);
-        if (show) n += 1;
+        const out = box.classList.contains('yts-flip-out');
+        if (show) {
+          if (out) flipCancel(box, changed);
+          box.classList.remove('yts-hidden');
+          n += 1;
+        } else if (out) {
+          leaving += 1; // 正在淡出：算作已经筛掉
+        } else if (!box.classList.contains('yts-hidden')) {
+          exitCard(box);
+          leaving += 1;
+        }
       });
-      group.classList.toggle('yts-hidden', n === 0);
+      if (n === 0 && leaving) {
+        // 组里只剩正在淡出的卡片：等它们淡完再把整组收掉
+        if (!group._ytsOut) {
+          group._ytsOut = setTimeout(() => {
+            group._ytsOut = 0;
+            if (!group.querySelector(CARD + ':not(.yts-hidden):not(.yts-flip-out)')) group.classList.add('yts-hidden');
+          }, 210);
+        }
+      } else {
+        if (group._ytsOut) { clearTimeout(group._ytsOut); group._ytsOut = 0; }
+        group.classList.toggle('yts-hidden', n === 0);
+      }
       const span = group.querySelector(':scope > [class*="title___"] > span');
       if (span) {
         if (span.dataset.ytsRaw === undefined) span.dataset.ytsRaw = span.textContent;
         const m = /\d+/.exec(span.dataset.ytsRaw);
-        setData(span, 'ytsCount', key === 'all' ? (m ? m[0] : '') : String(n));
+        rollAttr(span, 'ytsCount', key === 'all' ? (m ? m[0] : '') : String(n));
       }
       shown += n;
     });
@@ -1509,12 +1591,14 @@
         const k = b.dataset.key;
         b.setAttribute('aria-pressed', String(k === key));
         const n = b.querySelector('.yts-chip-n');
-        setText(n, String(counts[k] || 0));
+        rollText(n, String(counts[k] || 0));
       });
       const sum = bar.querySelector('.yts-bar-label');
-      setText(sum, key === 'all' && !state.course ? '共 ' + counts.all + ' 项' : '显示 ' + shown + ' / ' + counts.all + ' 项');
+      tickText(sum, key === 'all' && !state.course ? '共 ' + counts.all + ' 项' : '显示 ' + shown + ' / ' + counts.all + ' 项');
     }
     if (emptyEl) emptyEl.hidden = !((key !== 'all' || state.course) && shown === 0);
+    if (root.dataset.ytsFilterSig !== sig) root.dataset.ytsFilterSig = sig;
+    if (changed) flipPlay();
   }
 
   /* ---------- 关闭 / 离开列表时清理追加的节点 ---------- */
@@ -1542,7 +1626,8 @@
     if (bar) { bar.remove(); bar = null; parts = null; }
     if (emptyEl) { emptyEl.remove(); emptyEl = null; }
     if (tabInd) { tabInd.remove(); tabInd = null; }
-    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled');
+    flipReset();
+    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-list-anim');
     root.style.removeProperty('--yts-head-h');
     doc.querySelectorAll('[data-yts-scroll]').forEach((n) => { delete n.dataset.ytsScroll; });
     doc.querySelectorAll('[data-yts-has]').forEach((n) => n.removeAttribute('data-yts-has'));
@@ -3103,17 +3188,713 @@
     inkScan();
   }
 
+  /* =====================================================================
+   * 动效（v2.2）
+   * ---------------------------------------------------------------------
+   * 档位挂在 <html data-yts-motion> 上：full 完整 / lite 精简（只留淡变）/ off 关闭；
+   * 系统开了「减少动态效果」时按 lite 处理。
+   * 所有动画都只是视觉层：不拦截点击；内容迟迟不来时有硬上限，不会把页面一直藏着。
+   * ===================================================================== */
+
+  /* ---------- 档位 ---------- */
+  const MOTIONS = [
+    { key: 'full', label: '完整' },
+    { key: 'lite', label: '精简' },
+    { key: 'off', label: '关闭' },
+  ];
+  const reduceMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  function reducedMotion() {
+    return !!(reduceMq && reduceMq.matches);
+  }
+
+  function motionLevel() {
+    if (!state.enabled || state.motion === 'off') return 'off';
+    if (state.motion === 'lite' || reducedMotion()) return 'lite';
+    return 'full';
+  }
+
+  function motionFull() {
+    return motionLevel() === 'full';
+  }
+
+  function restartAnim(el, cls) {
+    el.classList.remove(cls);
+    void el.offsetWidth; // 强制重排，动画才会重新开始
+    el.classList.add(cls);
+  }
+
+  // 页面上还有没有正在转的加载态（骨架屏 / spinner / loading 占位）
+  function hasLoading(el) {
+    if (!el || !el.querySelectorAll) return false;
+    const list = el.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"]');
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].getClientRects().length) return true;
+    }
+    return false;
+  }
+
+  /* ---------- 骨架屏微光 ---------- */
+  const SHIMMER_SEL = '.ant-skeleton-title, .ant-skeleton-paragraph > li, .ant-skeleton-avatar, .ant-skeleton-button, .ant-skeleton-input, .ant-skeleton-image, [class*="skeleton"], [class*="Skeleton"]';
+
+  function markShimmers() {
+    if (!doc.body) return;
+    const list = doc.body.querySelectorAll(SHIMMER_SEL);
+    for (let i = 0; i < list.length; i++) {
+      const el = list[i];
+      const on = el.children.length === 0 && el.getClientRects().length > 0;
+      if (on !== el.classList.contains('yts-shimmer')) el.classList.toggle('yts-shimmer', on);
+    }
+  }
+
+  /* ---------- 侧栏 / 二级栏：凹槽里的玻璃滑块 ---------- */
+  // 凹槽（.yts-groove）和滑块（.yts-nav-slider）都是插件自己插进去的节点，
+  // 位置跟着「列表的盒子」和「当前选中项的盒子」走；选中项换了，滑块就滑过去。
+  const sliders = new Map();
+  const SLIDERS = [
+    {
+      host: '[class*="PcParentStudentLayout_primaryNav-"]',
+      list: '[class*="PcParentStudentLayout_primaryNavList-"]',
+      active: '[class*="PcParentStudentLayout_navButtonActive-"]',
+      tint: '[class*="PcParentStudentLayout_navButtonIcon-"]',
+      axis: 'y',
+    },
+    {
+      host: '[class*="PcParentStudentLayout_utilityNav-"]',
+      list: '[class*="PcParentStudentLayout_utilityNavList-"]',
+      active: '[class*="PcParentStudentLayout_navButtonActive-"]',
+      tint: '[class*="PcParentStudentLayout_navButtonIcon-"]',
+      axis: 'y',
+    },
+    {
+      host: '[class*="PcParentStudentLayout_secondaryBarInner-"]',
+      list: '[class*="PcParentStudentLayout_secondaryMenuList-"]',
+      active: '[class*="PcParentStudentLayout_secondaryMenuItemActive-"]',
+      tint: '[class*="PcParentStudentLayout_secondaryMenuSvgIcon-"], [class*="PcParentStudentLayout_secondaryMenuDot-"]',
+      axis: 'x',
+    },
+  ];
+
+  function boxOf(host, el) {
+    const h = host.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.round(r.left - h.left - host.clientLeft + host.scrollLeft),
+      y: Math.round(r.top - h.top - host.clientTop + host.scrollTop),
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+    };
+  }
+
+  function placeBox(el, b) {
+    el.style.width = b.w + 'px';
+    el.style.height = b.h + 'px';
+    el.style.transform = 'translate(' + b.x + 'px,' + b.y + 'px)';
+  }
+
+  // 滑块带一点当前板块的颜色：图标是整块底色（蓝 / 灰点）就用底色，否则用图标字色
+  function tintOf(act, sel) {
+    const el = act.querySelector(sel);
+    if (!el) return '';
+    const cs = getComputedStyle(el);
+    const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor || '');
+    if (m) {
+      const p = m[1].split(',').map((v) => parseFloat(v));
+      if (p.length >= 3 && (p.length < 4 || p[3] > 0.2)) return cs.backgroundColor;
+    }
+    return cs.color || '';
+  }
+
+  function syncSlider(cfg) {
+    const host = doc.querySelector(cfg.host);
+    if (!host) return;
+    const list = host.querySelector(cfg.list);
+    if (!list) return;
+    let rec = sliders.get(host);
+    if (!rec || !rec.slider.isConnected || !rec.groove.isConnected) {
+      const groove = doc.createElement('div');
+      groove.className = 'yts-groove';
+      groove.setAttribute('aria-hidden', 'true');
+      const slider = doc.createElement('div');
+      slider.className = 'yts-nav-slider is-init';
+      slider.setAttribute('aria-hidden', 'true');
+      slider.dataset.axis = cfg.axis;
+      host.insertBefore(groove, host.firstChild);
+      host.appendChild(slider);
+      rec = { slider: slider, groove: groove, key: '', sig: '', box: '', ready: false, timer: 0 };
+      sliders.set(host, rec);
+      if (!host.dataset.ytsPress) {
+        host.dataset.ytsPress = '1';
+        host.addEventListener('pointerdown', (e) => {
+          const b = e.target && e.target.closest ? e.target.closest('button') : null;
+          const r = sliders.get(host);
+          if (b && list.contains(b) && r) r.slider.classList.add('is-press');
+        });
+        const up = () => { const r = sliders.get(host); if (r) r.slider.classList.remove('is-press'); };
+        window.addEventListener('pointerup', up, true);
+        host.addEventListener('pointerleave', up);
+      }
+    }
+    if (cfg.axis === 'x') {
+      const barEl = doc.querySelector('[class*="PcParentStudentLayout_secondaryBar-"]');
+      if (barEl && !barEl.dataset.ytsSeen) {
+        barEl.dataset.ytsSeen = '1';
+        restartAnim(barEl, 'yts-bar-in');
+      }
+    }
+    placeBox(rec.groove, boxOf(host, list));
+    const buttons = list.querySelectorAll('button');
+    const act = list.querySelector(cfg.active);
+    const sig = Array.prototype.map.call(buttons, (b) => (b.textContent || '').trim()).join('|');
+    const swapped = rec.sig !== '' && rec.sig !== sig; // 整组菜单换掉了（换了板块）
+    rec.sig = sig;
+    if (!act || !act.getClientRects().length) {
+      rec.key = '';
+      rec.box = '';
+      rec.slider.classList.remove('is-in', 'is-moving', 'is-press');
+      return;
+    }
+    const key = Array.prototype.indexOf.call(buttons, act) + ':' + (act.textContent || '').trim();
+    const box = boxOf(host, act);
+    const boxKey = box.x + ',' + box.y + ',' + box.w + ',' + box.h;
+    if (key === rec.key) {
+      if (boxKey !== rec.box) {
+        // 选中项没换，但它的盒子变了（窗口缩放 / 侧栏变宽 / 条目被压矮）：原地重排，不播滑动
+        rec.box = boxKey;
+        rec.slider.classList.add('is-init');
+        rec.slider.classList.remove('is-moving');
+        placeBox(rec.slider, box);
+        clearTimeout(rec.timer);
+        const s = rec.slider;
+        rec.timer = setTimeout(() => s.classList.remove('is-init'), 80);
+      }
+      return;
+    }
+    const tint = tintOf(act, cfg.tint);
+    if (tint) rec.slider.style.setProperty('--yts-nav-color', tint);
+    const first = !rec.ready || swapped;
+    rec.key = key;
+    rec.box = boxKey;
+    rec.ready = true;
+    placeBox(rec.slider, box);
+    if (first) {
+      // 第一次出现 / 整组菜单换掉了：原地淡入，不滑
+      rec.slider.classList.add('is-init');
+      rec.slider.classList.remove('is-moving', 'is-in');
+      const show = () => { rec.slider.classList.remove('is-init'); rec.slider.classList.add('is-in'); };
+      requestAnimationFrame(() => requestAnimationFrame(show));
+      setTimeout(show, 140);
+    } else {
+      rec.slider.classList.remove('is-init');
+      rec.slider.classList.add('is-in', 'is-moving');
+      clearTimeout(rec.timer);
+      rec.timer = setTimeout(() => rec.slider.classList.remove('is-moving'), 520);
+    }
+    if (swapped) restartAnim(list, 'yts-swap-in');
+  }
+
+  function syncSliders() {
+    if (!isTop || !doc.body) return;
+    for (let i = 0; i < SLIDERS.length; i++) syncSlider(SLIDERS[i]);
+  }
+
+  /* ---------- 页面切换：旧内容淡出，新内容就绪后升起 ---------- */
+  // 外壳的 main.content 切页时不重建，只换里面的子节点：离场动画挂在旧子节点上，
+  // 新子节点先被 .yts-page-pending 藏住，等「就绪」再揭幕。
+  // 就绪 = 子节点在 + 没有加载态 + DOM 静默 120ms + （有 iframe 的话）iframe 回报就绪。
+  const page = { on: false, boot: false, t0: 0, timer: 0, lastMut: 0 };
+
+  function contentEl() {
+    return doc.querySelector('[class*="PcParentStudentLayout_content-"]');
+  }
+
+  function progressEl() {
+    const main = doc.querySelector('[class*="PcParentStudentLayout_main-"]');
+    if (!main) return null;
+    let el = main.querySelector(':scope > .yts-progress');
+    if (!el) {
+      el = doc.createElement('div');
+      el.className = 'yts-progress';
+      el.setAttribute('aria-hidden', 'true');
+      main.appendChild(el);
+    }
+    return el;
+  }
+
+  function pageStart(first) {
+    if (!isTop || !state.enabled || !root) return;
+    const main = contentEl();
+    if (!main) return;
+    const old = main.firstElementChild;
+    const now = Date.now();
+    page.on = true;
+    page.t0 = now;
+    page.lastMut = now;
+    if (old && !first && motionLevel() !== 'off') old.classList.add('yts-page-leave');
+    root.classList.add('yts-page-pending');
+    const p = progressEl();
+    if (p) { p.classList.remove('is-done'); p.classList.add('is-on'); }
+    if (!page.timer) page.timer = setInterval(pageCheck, 40);
+  }
+
+  function pageCheck() {
+    if (!page.on) {
+      if (page.timer) { clearInterval(page.timer); page.timer = 0; }
+      return;
+    }
+    const main = contentEl();
+    const now = Date.now();
+    const waited = now - page.t0;
+    const child = main ? main.firstElementChild : null;
+    let ready = false;
+    if (!child) {
+      if (waited > 4000) ready = true; // 什么都没有：不等了
+    } else {
+      // 只看外壳自己的子节点：iframe 里的骨架屏照常显示（还带微光），
+      // 不为了等它把整块内容藏成一片空白
+      if (waited > 170 && now - page.lastMut > 120 && !hasLoading(child)) ready = true;
+      if (waited > 2800) ready = true; // 硬上限：再慢也先把页面交出来
+    }
+    if (ready) pageReveal(child);
+  }
+
+  function pageReveal(child) {
+    if (!page.on) return;
+    page.on = false;
+    if (page.timer) { clearInterval(page.timer); page.timer = 0; }
+    if (root) root.classList.remove('yts-page-pending');
+    if (child) {
+      child.classList.remove('yts-page-leave');
+      if (motionLevel() !== 'off') {
+        child.classList.add('yts-page-enter');
+        setTimeout(() => child.classList.remove('yts-page-enter'), 560);
+      }
+    }
+    const p = progressEl();
+    if (p) { p.classList.remove('is-on'); p.classList.add('is-done'); }
+  }
+
+  function pageCancel() {
+    if (page.timer) { clearInterval(page.timer); page.timer = 0; }
+    page.on = false;
+    if (root) root.classList.remove('yts-page-pending');
+    const p = doc.querySelector('.yts-progress');
+    if (p) p.classList.remove('is-on', 'is-done');
+  }
+
+  /* ---------- 外观切换（深色 / 开关）：整页从头像处圆形扩散 ---------- */
+  // 用 View Transitions：顶层把整个视口（含 iframe）拍成新旧两张快照，新快照用
+  // clip-path 从头像处画一个越来越大的圆。iframe 里的内容脚本等顶层来喊再一起切，
+  // 这样两张快照里 iframe 的颜色才一致。
+  let themeDefer = 0;
+  let themeSeq = 0;
+
+  function revealOrigin() {
+    const a = doc.querySelector('[class*="PcParentStudentLayout_userEntryAvatar-"]');
+    if (a) {
+      const r = a.getBoundingClientRect();
+      if (r.width) return [r.left + r.width / 2, r.top + r.height / 2];
+    }
+    return [52, 52];
+  }
+
+  function themeWaitFrames() {
+    const token = ++themeSeq;
+    const ifrs = Array.from(doc.querySelectorAll('iframe'));
+    return new Promise((resolve) => {
+      let left = ifrs.length;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('message', onAck);
+        setTimeout(resolve, 40);
+      };
+      const onAck = (e) => {
+        const d = e && e.data;
+        if (d && d.name === 'yts-theme-ack' && d.token === token) {
+          left -= 1;
+          if (left <= 0) finish();
+        }
+      };
+      window.addEventListener('message', onAck);
+      ifrs.forEach((f) => {
+        try { f.contentWindow.postMessage({ name: 'yts-theme-now', token: token, dark: !!state.dark, enabled: !!state.enabled }, '*'); } catch (e) { left -= 1; }
+      });
+      setTimeout(finish, 180);
+      if (left <= 0) finish();
+    });
+  }
+
+  function themeReveal(apply) {
+    if (!isTop || !motionFull() || typeof doc.startViewTransition !== 'function') { apply(); return; }
+    const o = revealOrigin();
+    const R = Math.ceil(Math.hypot(Math.max(o[0], innerWidth - o[0]), Math.max(o[1], innerHeight - o[1]))) + 8;
+    let vt = null;
+    try {
+      vt = doc.startViewTransition(() => { apply(); return themeWaitFrames(); });
+    } catch (e) { apply(); return; }
+    vt.updateCallbackDone.catch(() => {});
+    vt.finished.catch(() => {});
+    vt.ready.then(() => {
+      root.animate(
+        { clipPath: ['circle(0px at ' + o[0] + 'px ' + o[1] + 'px)', 'circle(' + R + 'px at ' + o[0] + 'px ' + o[1] + 'px)'] },
+        { duration: 560, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
+      );
+    }).catch(() => { /* 过渡被跳过：状态已经改好了 */ });
+  }
+
+  window.addEventListener('message', (e) => {
+    const d = e && e.data;
+    if (!d || typeof d !== 'object' || typeof d.name !== 'string') return;
+    if (isTop) return;
+    if (d.name === 'yts-theme-now') {
+      if (themeDefer) { clearTimeout(themeDefer); themeDefer = 0; }
+      state.enabled = !!d.enabled;
+      state.dark = !!d.dark;
+      applySettings();
+      try { window.top.postMessage({ name: 'yts-theme-ack', token: d.token }, '*'); } catch (err) { /* 忽略 */ }
+    }
+  });
+
+  /* ---------- 任务列表：页签方向滑动 / 筛选排序翻页的 FLIP / 数字滚动 ---------- */
+  function cardKey(box) {
+    const t = box.querySelector('[class*="title___"]');
+    const c = box.querySelector('[class*="courseName___"]');
+    return ((t && t.textContent) || '').trim().slice(0, 48) + '|' + ((c && c.textContent) || '').trim().slice(0, 32);
+  }
+
+  function titleKey(t) {
+    let s = '';
+    for (let i = 0; i < t.childNodes.length; i++) {
+      const n = t.childNodes[i];
+      if (n.nodeType === 3) s += n.nodeValue;
+    }
+    return s.trim().slice(0, 48);
+  }
+
+  function listSig() {
+    const cards = doc.querySelectorAll(CARD);
+    let s = String(cards.length);
+    for (let i = 0; i < Math.min(cards.length, 4); i++) s += '|' + cardKey(cards[i]);
+    return s;
+  }
+
+  // 平台把新列表画完没有：签名换了，并且稳定了一小会儿。只看列表签名，不看整个文档的
+  // mutation —— 页面上别处的小动静不该把过渡卡住。
+  const settle = { sig: '', at: 0, timer: 0 };
+
+  function listSettled(base) {
+    const sig = listSig();
+    const now = Date.now();
+    if (sig !== settle.sig) { settle.sig = sig; settle.at = now; }
+    return sig !== base && now - settle.at >= 120;
+  }
+
+  // 过渡期间主动轮询：DOM 静默下来之后就没有 mutation，run() 不会再被叫醒，
+  // 只靠它的话「稳定了一小会儿」这个条件永远等不到。
+  function settleWatch(ms) {
+    settle.sig = '';
+    settle.at = Date.now();
+    if (settle.timer) clearInterval(settle.timer);
+    settle.timer = setInterval(schedule, 45);
+    setTimeout(() => {
+      if (!settle.timer) return;
+      clearInterval(settle.timer);
+      settle.timer = 0;
+    }, ms);
+  }
+
+  let tabDir = 0;
+  let tabLast = -1;
+  let tabSig = '';
+  let tabSince = 0;
+  let listAnimTimer = 0;
+
+  function bindTabs() {
+    const tb = doc.querySelector(TABBAR);
+    if (!tb || tb.dataset.ytsTabs) return;
+    tb.dataset.ytsTabs = '1';
+    tb.addEventListener('click', (e) => {
+      const li = e.target && e.target.closest ? e.target.closest('li') : null;
+      if (!li) return;
+      const items = Array.from(tb.querySelectorAll('li'));
+      const cur = tb.querySelector('li[class*="active___"]');
+      const from = cur ? items.indexOf(cur) : -1;
+      const to = items.indexOf(li);
+      if (to < 0 || to === from) return;
+      tabDir = to > from ? 1 : -1;
+      tabSig = listSig();
+      tabSince = Date.now();
+      settleWatch(1400);
+      if (motionFull()) doc.querySelectorAll(GROUP).forEach((g) => g.classList.add('yts-list-out'));
+    }, true);
+  }
+
+  function syncListDir() {
+    const tb = doc.querySelector(TABBAR);
+    if (!tb) return;
+    const items = tb.querySelectorAll('li');
+    const cur = tb.querySelector('li[class*="active___"]');
+    const idx = cur ? Array.prototype.indexOf.call(items, cur) : -1;
+    if (idx < 0) return;
+    if (idx !== tabLast) {
+      const first = tabLast < 0;
+      tabLast = idx;
+      if (first || !tabDir || !motionFull()) { tabDir = 0; return; }
+    } else if (!tabDir) return;
+    // 正在等新列表渲染出来：等列表签名换了并且稳定了一小会儿（或等了太久）再让整组滑进来。
+    // 太早播的话，动画会挂在马上要被平台重绘换掉的节点上，等于没播。
+    if (!listSettled(tabSig) && Date.now() - tabSince < 1200) return;
+    const dir = tabDir;
+    tabDir = 0;
+    root.style.setProperty('--yts-dir', String(dir));
+    root.classList.add('yts-list-anim');
+    clearTimeout(listAnimTimer);
+    listAnimTimer = setTimeout(() => { if (root) root.classList.remove('yts-list-anim'); }, 640);
+    const groups = Array.from(doc.querySelectorAll(GROUP));
+    if (groups.length) {
+      groups.forEach((g, i) => {
+        g.classList.remove('yts-list-out');
+        g.style.setProperty('--yts-g', String(Math.min(i, 6)));
+        restartAnim(g, 'yts-list-in');
+      });
+    } else {
+      // 没有分组的页签（已交 / 已归档）：整张列表一起滑进来
+      const box = doc.querySelector(CONTENT);
+      if (box) restartAnim(box, 'yts-list-in');
+    }
+  }
+
+  // 筛选胶囊下面那块会滑的深色底
+  function syncChipInd() {
+    if (!bar) return;
+    const box = bar.querySelector('.yts-chips');
+    if (!box) return;
+    let ind = box.querySelector('.yts-chip-ind');
+    const cur = box.querySelector('.yts-chip[aria-pressed="true"]');
+    if (!cur || !box.getClientRects().length) {
+      if (ind) ind.classList.remove('is-in');
+      return;
+    }
+    if (!ind) {
+      ind = doc.createElement('div');
+      ind.className = 'yts-chip-ind is-init';
+      ind.setAttribute('aria-hidden', 'true');
+      box.appendChild(ind);
+    }
+    placeBox(ind, boxOf(box, cur));
+    if (ind.classList.contains('is-init')) {
+      const show = () => { ind.classList.remove('is-init'); ind.classList.add('is-in'); };
+      requestAnimationFrame(() => requestAnimationFrame(show));
+      setTimeout(show, 140);
+    } else ind.classList.add('is-in');
+  }
+
+  // FLIP：先记下每张卡片的位置（First），改完 DOM 再量新位置（Last），
+  // 用 transform 把卡片从旧位置拉回新位置并播放（Invert + Play）。
+  const flip = { map: null, sig: '', t: 0 };
+
+  function flipCapture() {
+    if (!motionFull() || !doc.body) { flip.map = null; return; }
+    const sc = doc.querySelector(CONTENT);
+    if (!sc) { flip.map = null; return; }
+    const base = sc.getBoundingClientRect();
+    const map = new Map();
+    doc.querySelectorAll(CARD).forEach((box) => {
+      if (box.classList.contains('yts-hidden') || box.classList.contains('yts-flip-out')) return;
+      const r = box.getBoundingClientRect();
+      if (!r.width) return;
+      map.set(cardKey(box), { x: r.left - base.left + sc.scrollLeft, y: r.top - base.top + sc.scrollTop });
+    });
+    doc.querySelectorAll(GROUP).forEach((g) => {
+      if (g.classList.contains('yts-hidden')) return;
+      const t = g.querySelector(':scope > [class*="title___"]');
+      if (!t) return;
+      const r = t.getBoundingClientRect();
+      if (!r.width) return;
+      map.set('g:' + titleKey(t), { x: r.left - base.left + sc.scrollLeft, y: r.top - base.top + sc.scrollTop });
+    });
+    flip.map = map;
+    flip.sig = listSig();
+    flip.t = Date.now();
+  }
+
+  function flipPending() {
+    if (!flip.map) return;
+    if (root) root.classList.add('yts-flip-pending');
+    settleWatch(5200);
+  }
+
+  function flipMove(el, old, sc, base) {
+    const r = el.getBoundingClientRect();
+    const dx = Math.round(old.x - (r.left - base.left + sc.scrollLeft));
+    const dy = Math.round(old.y - (r.top - base.top + sc.scrollTop));
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    // 用 Web Animations 直接播：内联样式 + rAF 的老写法在后台标签页里 rAF 不触发，
+    // 卡片会停在偏移位置不动；而且中途被平台重绘换掉节点时，动画还没开始就没了。
+    let easing = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
+    try {
+      const v = getComputedStyle(root).getPropertyValue('--yts-spring').trim();
+      if (v) easing = v;
+    } catch (e) { /* 用兜底曲线 */ }
+    try {
+      el.animate(
+        [{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'translate(0px,0px)' }],
+        { duration: 440, easing: easing }
+      );
+      return;
+    } catch (e) { /* 落到下面的老办法 */ }
+    el.style.transition = 'none';
+    el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    requestAnimationFrame(() => {
+      el.style.transition = 'transform 440ms var(--yts-spring)';
+      el.style.transform = '';
+      setTimeout(() => { if (el.style.transform === '') el.style.transition = ''; }, 480);
+    });
+  }
+
+  function flipPlay() {
+    const map = flip.map;
+    flip.map = null;
+    if (!map || !motionFull() || !doc.body) return;
+    const sc = doc.querySelector(CONTENT);
+    if (!sc) return;
+    const base = sc.getBoundingClientRect();
+    let i = 0;
+    doc.querySelectorAll(CARD).forEach((box) => {
+      if (box.classList.contains('yts-hidden') || box.classList.contains('yts-flip-out')) return;
+      const old = map.get(cardKey(box));
+      if (old) flipMove(box, old, sc, base);
+      else {
+        box.style.setProperty('--yts-i', String(Math.min(i, 8)));
+        i += 1;
+        restartAnim(box, 'yts-flip-in');
+      }
+    });
+    doc.querySelectorAll(GROUP).forEach((g) => {
+      if (g.classList.contains('yts-hidden')) return;
+      const t = g.querySelector(':scope > [class*="title___"]');
+      if (!t) return;
+      const old = map.get('g:' + titleKey(t));
+      if (old) flipMove(t, old, sc, base);
+    });
+  }
+
+  // 排序 / 翻页要等平台重绘：重绘前先把卡片的入场动画压住，重绘后再 FLIP
+  function flipSettle() {
+    if (!flip.map) {
+      if (root && root.classList.contains('yts-flip-pending')) root.classList.remove('yts-flip-pending');
+      return;
+    }
+    if (!listSettled(flip.sig) && Date.now() - flip.t < 5000) return;
+    if (root) root.classList.remove('yts-flip-pending');
+    flipPlay();
+  }
+
+  // 被筛掉的卡片：原地缩小淡出（脱离文档流，下面的卡片立刻补位）
+  function exitCard(box) {
+    const g = box.closest(GROUP);
+    if (!g || !motionFull()) { box.classList.add('yts-hidden'); return; }
+    const gr = g.getBoundingClientRect();
+    const r = box.getBoundingClientRect();
+    box.style.left = Math.round(r.left - gr.left) + 'px';
+    box.style.top = Math.round(r.top - gr.top) + 'px';
+    box.style.width = Math.round(r.width) + 'px';
+    box.style.height = Math.round(r.height) + 'px';
+    box.classList.add('yts-flip-out');
+    box._ytsOut = setTimeout(() => {
+      box._ytsOut = 0;
+      box.classList.remove('yts-flip-out');
+      box.style.left = box.style.top = box.style.width = box.style.height = '';
+      box.classList.add('yts-hidden');
+    }, 190);
+  }
+
+  function flipCancel(box, animate) {
+    if (box._ytsOut) { clearTimeout(box._ytsOut); box._ytsOut = 0; }
+    box.classList.remove('yts-flip-out');
+    box.style.left = box.style.top = box.style.width = box.style.height = '';
+    if (animate) restartAnim(box, 'yts-flip-in');
+  }
+
+  function flipReset() {
+    flip.map = null;
+    tabDir = 0;
+    tabLast = -1;
+    if (root) root.classList.remove('yts-flip-pending', 'yts-list-anim');
+    doc.querySelectorAll('.yts-flip-out').forEach((box) => {
+      if (box._ytsOut) { clearTimeout(box._ytsOut); box._ytsOut = 0; }
+      box.classList.remove('yts-flip-out');
+      box.style.left = box.style.top = box.style.width = box.style.height = '';
+    });
+    doc.querySelectorAll(GROUP).forEach((g) => {
+      if (g._ytsOut) { clearTimeout(g._ytsOut); g._ytsOut = 0; }
+      g.classList.remove('yts-list-out', 'yts-list-in');
+    });
+    doc.querySelectorAll(CARD).forEach((box) => {
+      box.classList.remove('yts-flip-in');
+      if (box.style.transform === '') box.style.transition = '';
+    });
+  }
+
+  /* ---------- 数字滚动 ---------- */
+  const rollRaf = new WeakMap();
+  const rollLast = new WeakMap();
+
+  function rollTo(el, text, apply) {
+    if (!el) return;
+    if (rollLast.get(el) === text) return;
+    const from = parseInt(rollLast.get(el), 10);
+    rollLast.set(el, text);
+    const to = parseInt(text, 10);
+    const prev = rollRaf.get(el);
+    if (prev) cancelAnimationFrame(prev);
+    if (!motionFull() || !isFinite(to) || !isFinite(from) || from === to || String(to) !== text) { apply(text); return; }
+    const t0 = performance.now();
+    const dur = 260 + Math.min(240, Math.abs(to - from) * 14);
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      apply(String(Math.round(from + (to - from) * e)));
+      if (k < 1) rollRaf.set(el, requestAnimationFrame(step));
+      else { apply(text); rollRaf.delete(el); }
+    };
+    rollRaf.set(el, requestAnimationFrame(step));
+  }
+
+  function rollText(el, text) {
+    rollTo(el, text, (v) => { if (el.textContent !== v) el.textContent = v; });
+  }
+
+  function rollAttr(el, name, text) {
+    rollTo(el, text, (v) => { if (el.dataset[name] !== v) el.dataset[name] = v; });
+  }
+
+  // 文案换了：轻轻跳一下
+  function tickText(el, text) {
+    if (!el || el.textContent === text) return;
+    el.textContent = text;
+    if (motionFull()) restartAnim(el, 'yts-tick');
+  }
+
   /* ---------- 调度 ---------- */
   function run() {
     timer = 0;
     if (!root) return;
     if (!state.enabled) {
       teardown();
+      pageCancel();
       xqRemove();
       removePopoverRow();
       noticeTeardown();
       return;
     }
+    if (isTop) {
+      syncSliders();
+      if (!page.on && !page.boot && contentEl()) { page.boot = true; pageStart(true); }
+    }
+    markShimmers();
     noticeEnsure();
     ensurePopoverRow();
     hideInsightsNav();
@@ -3133,7 +3914,11 @@
       // （keepFab：悬浮开关本来就该留在这些页面上，不要每次都拆掉重建）
       teardown(true);
       if (!doc.body) return;
-      if (route === 'detail') markAccents(doc.querySelector('.student-task-rich-text'));
+      if (route === 'detail') {
+        // 详情页是独立文档，没有外壳的内容区：首屏挂上的 pending 没人来收，这里收掉
+        pageCancel();
+        markAccents(doc.querySelector('.student-task-rich-text'));
+      }
       else if (route === 'insights') markAccents(doc.querySelector('[class*="detail_content-"]'));
       else if (route === 'schoolcal') { markCalEvents(); schedEnsure(); }
       xqEnsure();
@@ -3143,6 +3928,7 @@
     if (!doc.body) return;
     if (!bridge.snap) pingBridge();
     ensureBar();
+    bindTabs();
     bindScroll();
     syncTabInd();
     enhance();
@@ -3151,6 +3937,9 @@
     refreshSort(false);
     renderBar();
     enhanceSubmit();
+    syncChipInd();
+    syncListDir();
+    flipSettle();
   }
 
   // 用定时器而不是 requestAnimationFrame：iframe 不可见时 rAF 可能一直不触发
@@ -3159,11 +3948,16 @@
     timer = setTimeout(run, 60);
   }
 
-  new MutationObserver(schedule).observe(doc, { childList: true, subtree: true, characterData: true });
-  window.addEventListener('hashchange', () => { syncRoute(); schedule(); });
+  new MutationObserver(() => {
+    page.lastMut = Date.now();
+    schedule();
+  }).observe(doc, { childList: true, subtree: true, characterData: true });
+  window.addEventListener('hashchange', () => { syncRoute(); pageStart(false); schedule(); });
   window.addEventListener('resize', () => {
     if (bar) layoutBar();
     syncTabInd();
+    syncChipInd();
+    syncSliders();
   });
   setInterval(() => { syncSystem(); schedule(); }, 60000); // 倒计时随时间刷新 + 对一次系统外观的账
 
@@ -3175,6 +3969,8 @@
     syncRoute();
     // 先按默认的启用状态挂上，避免首屏闪烁；读到存储后再校正
     root.classList.add('yts-on');
+    // 首屏：内容区先别露脸，等就绪再升起（脚本没跑起来时 CSS 里有 2.8 秒的兜底）
+    if (isTop) root.classList.add('yts-page-pending');
     readSettings((s) => {
       adopt(s);
       applySettings();

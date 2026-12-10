@@ -49,12 +49,18 @@ html.yts-on [class*="PcParentStudentLayout_content-"] {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- 侧栏：加宽到放得下完整用户名，整块做成毛玻璃 ---------- */
+/* ---------- 侧栏：宽度封顶 104px，放得下完整用户名，整块做成毛玻璃 ---------- */
+html.yts-on {
+  --yts-sb-max: 104px; /* 侧栏最宽就这么宽，再长的内容用省略号 */
+}
+
 html.yts-on [class*="PcParentStudentLayout_sidebar-"] {
-  width: 104px !important;
-  min-width: 104px !important;
-  max-width: 104px !important;
-  padding: 10px 8px !important;
+  /* 1440 及更宽的窗口下就是 104px；窗口窄了收一点，但绝不超过 --yts-sb-max。
+     宽度只跟窗口走，不看内容：名字 / 标签太长就用省略号，谁也撑不宽侧栏。 */
+  width: clamp(98px, 7.2vw, var(--yts-sb-max)) !important;
+  min-width: 98px !important;
+  max-width: var(--yts-sb-max) !important;
+  padding: 10px 5px !important; /* 凹槽自己还要吃掉 4px */
   background: var(--yts-glass) !important;
   -webkit-backdrop-filter: var(--yts-blur);
   backdrop-filter: var(--yts-blur);
@@ -84,6 +90,8 @@ html.yts-on [class*="PcParentStudentLayout_navButton-"] {
 html.yts-on [class*="PcParentStudentLayout_userEntryNamePrimary-"],
 html.yts-on [class*="PcParentStudentLayout_userEntryNameSecondary-"] {
   width: 100% !important;
+  /* 名字最多占到这个宽度：超出的用省略号 */
+  max-width: calc(var(--yts-sb-max) - 15px) !important;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2119,6 +2127,29 @@ html.yts-on .yts-xq-btn:hover {
 html.yts-on .yts-xq-body {
   margin-top: 12px;
   overflow-x: auto;
+  /* 收起 → 展开时从 none 变回 block，动画会重新播一遍 */
+  animation: yts-xq-open 260ms var(--yts-ease-out);
+}
+
+@keyframes yts-xq-open {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+html.yts-on[data-yts-motion="lite"] .yts-xq-body {
+  animation-name: yts-fade !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.yts-on .yts-xq-body {
+    animation-name: yts-fade !important;
+  }
 }
 
 html.yts-on .yts-xq-collapsed .yts-xq-body {
@@ -2274,7 +2305,12 @@ html.yts-on .yts-xq-note {
  * ===================================================================== */
 
 html.yts-top.yts-on.yts-route-task [class*="PcParentStudentLayout_secondaryBar-"] {
-  display: none !important;
+  height: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-bottom-width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
 }
 
 html.yts-top.yts-on.yts-route-task [class*="index_umiTaskIframe-"],
@@ -2498,5 +2534,482 @@ html.yts-on .yts-fb-item:hover {
     opacity: 1;
     transform: none;
   }
+}
+
+
+/* =====================================================================
+ * 二十二、动效：凹槽与玻璃滑块、页面过渡、弹层、骨架屏
+ * ===================================================================== */
+
+@property --yts-nav-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2383e2;
+}
+
+/* ---------- 侧栏：自适应长宽，永远不出滚动条 ---------- */
+/* 条目高度跟着窗口高度走：够高就保持原生 53px，窗口矮就等比压缩。
+   图标 / 文字 / 内边距都按条目自己的高度（cqh）缩，所以压矮了也不会挤爆。 */
+html.yts-on [class*="PcParentStudentLayout_sidebar-"],
+html.yts-on [class*="PcParentStudentLayout_sidebar-"] * {
+  scrollbar-width: none;
+}
+
+html.yts-on [class*="PcParentStudentLayout_sidebar-"] *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 滑块的投影层比滑块大 24px，主导航又是 overflow:auto：
+   不裁掉横向溢出，侧栏里就会常驻一条横向滚动条。纵向留着滚，滚轮还能用。 */
+html.yts-on [class*="PcParentStudentLayout_primaryNav-"] {
+  overflow-x: hidden;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] {
+  max-height: 100%;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li {
+  container-type: size;
+  flex: 0 1 53px;
+  min-height: 30px;
+  max-height: 53px;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li > button {
+  height: 100%;
+  box-sizing: border-box;
+  justify-content: center;
+  padding: clamp(2px, calc(8px - (53px - 100cqh) * 0.28), 8px) 2px;
+  gap: clamp(1px, calc(4px - (53px - 100cqh) * 0.14), 4px);
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li > button > [class*="PcParentStudentLayout_navButtonIcon-"] {
+  width: clamp(12px, calc(18px - (53px - 100cqh) * 0.3), 18px) !important;
+  height: clamp(12px, calc(18px - (53px - 100cqh) * 0.3), 18px) !important;
+  font-size: clamp(12px, calc(18px - (53px - 100cqh) * 0.3), 18px) !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li > button > [class*="PcParentStudentLayout_navButtonIcon-"] > *,
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li > button > [class*="PcParentStudentLayout_navButtonIcon-"] img {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li > button > [class*="PcParentStudentLayout_navButtonLabel-"],
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li > button > [class*="PcParentStudentLayout_navButtonLabelActive-"] {
+  font-size: clamp(10px, calc(11px - (53px - 100cqh) * 0.05), 11px) !important;
+  line-height: clamp(11px, calc(12.65px - (53px - 100cqh) * 0.08), 12.65px) !important;
+  max-width: calc(var(--yts-sb-max) - 23px) !important; /* 标签太长同样用省略号 */
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 侧栏 / 二级栏：凹槽 ---------- */
+html.yts-on [class*="PcParentStudentLayout_primaryNav-"],
+html.yts-on [class*="PcParentStudentLayout_utilityNav-"],
+html.yts-on [class*="PcParentStudentLayout_secondaryBarInner-"] {
+  position: relative;
+  z-index: 0;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"],
+html.yts-on [class*="PcParentStudentLayout_utilityNavList-"] {
+  position: relative;
+  gap: 4px;
+  padding: 4px;
+}
+
+html.yts-on [class*="PcParentStudentLayout_primaryNavList-"] > li,
+html.yts-on [class*="PcParentStudentLayout_utilityNavList-"] > li {
+  position: relative;
+  z-index: 1;
+}
+
+/* 二级栏的菜单收成一条居中的凹槽 */
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuList-"] {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  gap: 4px;
+  padding: 3px;
+}
+
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"],
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuItemActive-"] {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+}
+
+/* 凹槽本体：比面板略深，上沿内阴影 + 下沿一道亮边 = 凹进去 */
+html.yts-on .yts-groove {
+  display: block !important;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(15, 15, 15, 0.055), rgba(15, 15, 15, 0.03));
+  box-shadow:
+    inset 0 1.5px 3px rgba(15, 15, 15, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(15, 15, 15, 0.04);
+  -webkit-mask-box-image: var(--yts-m16) var(--yts-s16) fill / calc(var(--yts-s16) * 1px) / 0 stretch;
+}
+
+html.yts-on.yts-dark .yts-groove {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0.24));
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+/* 二级栏的凹槽矮，圆角收一档 */
+html.yts-on [class*="PcParentStudentLayout_secondaryBarInner-"] > .yts-groove {
+  -webkit-mask-box-image: var(--yts-m12) var(--yts-s12) fill / calc(var(--yts-s12) * 1px) / 0 stretch;
+}
+
+/* ---------- 玻璃滑块 ---------- */
+html.yts-on .yts-nav-slider {
+  display: block !important;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform var(--yts-d-slide) var(--yts-spring),
+    width var(--yts-d-slide) var(--yts-spring),
+    height var(--yts-d-slide) var(--yts-spring),
+    opacity 180ms ease,
+    scale 140ms ease,
+    --yts-nav-color 320ms ease;
+  /* 投影直接挂在滑块上：玻璃被压到多矮都成立。
+     （早先用一层比滑块大 24px 的九宫格遮罩投影，滑块一矮于 42px 切片就放不下，底色会露出来。） */
+  filter: drop-shadow(0 2px 3px rgba(15, 15, 15, 0.1)) drop-shadow(0 6px 10px rgba(15, 15, 15, 0.13));
+  will-change: transform;
+}
+
+html.yts-on .yts-nav-slider.is-init {
+  transition: none;
+}
+
+html.yts-on .yts-nav-slider.is-in {
+  opacity: 1;
+}
+
+html.yts-on .yts-nav-slider.is-press {
+  scale: 0.965;
+}
+
+/* 玻璃本体：半透明白 + 顶沿高光 + 当前板块颜色的一点染色 */
+html.yts-on .yts-nav-slider::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.66)),
+    color-mix(in srgb, var(--yts-nav-color, #2383e2) 12%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(15, 15, 15, 0.05),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62);
+  -webkit-mask-box-image: var(--yts-m12) var(--yts-s12) fill / calc(var(--yts-s12) * 1px) / 0 stretch;
+}
+
+html.yts-on.yts-dark .yts-nav-slider::before {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.07)),
+    color-mix(in srgb, var(--yts-nav-color, #6aa9e9) 16%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+html.yts-on.yts-dark .yts-nav-slider {
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5));
+}
+
+/* 二级栏的滑块矮，圆角收一档 */
+html.yts-on [class*="PcParentStudentLayout_secondaryBarInner-"] > .yts-nav-slider::before {
+  -webkit-mask-box-image: var(--yts-m9) var(--yts-s9) fill / calc(var(--yts-s9) * 1px) / 0 stretch;
+}
+
+/* 滑动途中被拉长一点：像一块有惯性的玻璃 */
+@keyframes yts-slide-y {
+  0% {
+    scale: 1 1;
+  }
+  38% {
+    scale: 1 1.07;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+@keyframes yts-slide-x {
+  0% {
+    scale: 1 1;
+  }
+  38% {
+    scale: 1.07 1;
+  }
+  100% {
+    scale: 1 1;
+  }
+}
+
+html.yts-on .yts-nav-slider.is-moving[data-axis="y"] {
+  animation: yts-slide-y var(--yts-d-slide) ease-in-out;
+}
+
+html.yts-on .yts-nav-slider.is-moving[data-axis="x"] {
+  animation: yts-slide-x var(--yts-d-slide) ease-in-out;
+}
+
+/* 选中态的底色交给滑块；凹槽里的悬停是一块提亮；按下去轻轻一缩 */
+html.yts-on [class*="PcParentStudentLayout_navButtonActive-"],
+html.yts-on.yts-dark [class*="PcParentStudentLayout_navButtonActive-"] {
+  background: transparent !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_navButton-"]:hover,
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"]:hover {
+  background: rgba(255, 255, 255, 0.5) !important;
+}
+
+html.yts-on.yts-dark [class*="PcParentStudentLayout_navButton-"]:hover,
+html.yts-on.yts-dark [class*="PcParentStudentLayout_secondaryMenuItem-"]:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_navButton-"],
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"] {
+  transition: background 0.18s ease, color 0.18s ease, transform 120ms ease;
+}
+
+html.yts-on [class*="PcParentStudentLayout_navButton-"]:active,
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuItem-"]:active {
+  transform: scale(0.96);
+}
+
+/* ---------- 二级栏：出现 / 收起时高度跟着过渡 ---------- */
+html.yts-on [class*="PcParentStudentLayout_secondaryBar-"] {
+  box-sizing: border-box;
+  height: 51px;
+  overflow: hidden;
+  transition:
+    height var(--yts-d-sec) var(--yts-ease),
+    padding var(--yts-d-sec) var(--yts-ease),
+    opacity 200ms ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+@keyframes yts-bar-in {
+  from {
+    height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    opacity: 0;
+  }
+  to {
+    height: 51px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    opacity: 1;
+  }
+}
+
+html.yts-on [class*="PcParentStudentLayout_secondaryBar-"].yts-bar-in {
+  animation: yts-bar-in var(--yts-d-sec) var(--yts-ease) backwards;
+}
+
+/* 换了板块：二级栏整组菜单换掉，淡入一下 */
+@keyframes yts-swap-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+html.yts-on [class*="PcParentStudentLayout_secondaryMenuList-"].yts-swap-in {
+  animation: yts-swap-in 260ms var(--yts-ease-out) backwards;
+}
+
+/* ---------- 页面切换：旧内容淡出，新内容就绪后升起 ---------- */
+@keyframes yts-page-out {
+  from {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+    filter: blur(4px);
+  }
+}
+
+@keyframes yts-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes yts-pending-failsafe {
+  0%,
+  99% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+html.yts-on [class*="PcParentStudentLayout_content-"] > .yts-page-leave {
+  animation: yts-page-out var(--yts-d-out) var(--yts-ease-in) forwards !important;
+}
+
+html.yts-on [class*="PcParentStudentLayout_content-"] > .yts-page-enter {
+  animation: yts-page-in var(--yts-d-in) var(--yts-ease-out) both !important;
+}
+
+/* 新内容还没就绪：先藏住。脚本万一没跑起来，2.8 秒后也会自己显示 */
+html.yts-on.yts-page-pending [class*="PcParentStudentLayout_content-"] > * {
+  opacity: 0;
+  animation: yts-pending-failsafe 2.8s linear forwards;
+}
+
+/* 顶部的细进度线：等待期间给一个「在动」的反馈 */
+html.yts-on .yts-progress {
+  display: block !important;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 80;
+  width: 100%;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+html.yts-on .yts-progress::before,
+html.yts-on .yts-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+}
+
+html.yts-on .yts-progress::before {
+  background: linear-gradient(90deg, var(--yts-accent-soft), var(--yts-accent));
+  transform: scaleX(0);
+}
+
+html.yts-on .yts-progress::after {
+  background: var(--yts-accent);
+  transform: scaleX(0);
+  transition: transform 180ms ease-out;
+}
+
+html.yts-on .yts-progress.is-on {
+  opacity: 1;
+}
+
+html.yts-on .yts-progress.is-on::before {
+  animation: yts-prog-a 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) forwards, yts-prog-b 7s 1.1s linear forwards;
+}
+
+html.yts-on .yts-progress.is-done {
+  opacity: 0;
+  transition: opacity 260ms ease 120ms;
+}
+
+html.yts-on .yts-progress.is-done::after {
+  transform: scaleX(1);
+}
+
+@keyframes yts-prog-a {
+  to {
+    transform: scaleX(0.72);
+  }
+}
+
+@keyframes yts-prog-b {
+  to {
+    transform: scaleX(0.92);
+  }
+}
+
+/* 外观切换的圆形扩散：新旧两张整页快照都不做默认的交叉淡变，交给 JS 里的 clip-path */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* ---------- 弹层：统一的「上浮 + 放大」入场 ---------- */
+@keyframes yts-pop-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+html.yts-on .ant-dropdown-menu,
+html.yts-on .ant-popover-inner,
+html.yts-on .ant-modal-content,
+html.yts-on [class*="PcParentStudentLayout_userPopover-"] {
+  animation: yts-pop-in 200ms var(--yts-ease-out) backwards;
+  transform-origin: 50% 0;
+}
+
+/* ---------- 骨架屏微光 ---------- */
+@keyframes yts-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+html.yts-on .yts-shimmer {
+  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%) !important;
+  background-size: 200% 100% !important;
+  background-repeat: no-repeat !important;
+  animation: yts-shimmer 1.4s linear infinite !important;
+}
+
+html.yts-on.yts-dark .yts-shimmer {
+  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.07) 50%, transparent 70%) !important;
 }
 
