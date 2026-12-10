@@ -68,12 +68,32 @@
     { key: 'overdue', label: '已逾期' },
   ];
 
+  // short：合并下拉被挤窄时占位文字用的短名（见 fitMergeText）
   const SORTS = [
-    { key: 'default', label: '默认' },
-    { key: 'submit', label: '提交时间' },
-    { key: 'deadline', label: '截止时间' },
-    { key: 'publish', label: '发布时间' },
+    { key: 'default', label: '默认', short: '默认' },
+    { key: 'submit', label: '提交时间', short: '提交' },
+    { key: 'deadline', label: '截止时间', short: '截止' },
+    { key: 'publish', label: '发布时间', short: '发布' },
   ];
+
+  // 窄窗口下胶囊会收成图标圆钮（见 fitBar 的档位）。图标跟界面里其它图标同一套：24×24 描边。
+  const ICONS = {
+    sort_default: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    sort_submit: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+    sort_deadline: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    sort_publish: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+    filter_all: '<path d="M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    filter_today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+    filter_tomorrow: '<path d="M17 18a5 5 0 0 0-10 0M12 9V2M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42M23 22H1M8 6l4-4 4 4"/>',
+    filter_week: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    filter_overdue: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>',
+    dir_up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    dir_down: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  };
+
+  function iconSvg(name) {
+    return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
 
   const state = {
     enabled: true,
@@ -466,6 +486,7 @@
     if (/^#\/taskCalendar/.test(h)) return 'calendar';
     if (/^#\/taskDetail/.test(h)) return 'insights';
     if (/^#\/student\/course/.test(h)) return 'classroom';
+    if (/^#\/station\/notice(\?|$|\/)/.test(h)) return 'notice';
     if (/^#\/studentTargetDetail/.test(h)) return 'goal';
     if (/^#\/archives/.test(h)) return 'portfolio';
     if (/^#\/studentTemplate/.test(h)) return 'behavior';
@@ -499,10 +520,12 @@
     tools: 'yts-route-tools',
     schoolcal: 'yts-route-schoolcal',
     caltop: 'yts-route-caltop',
+    notice: 'yts-route-notice',
   };
 
   // 这四页有自己的一套排版；其余页面统一走「全站层」（content-app.css）
-  const BESPOKE = { task: 1, calendar: 1, insights: 1, detail: 1 };
+  // 站内信页只做深色适配，不走「全站层」的通用排版（浅色下保持平台原样）
+  const BESPOKE = { task: 1, calendar: 1, insights: 1, detail: 1, notice: 1 };
 
   function syncRoute() {
     if (!root) return;
@@ -1015,7 +1038,7 @@
   function applyPage() {
     if (!sort.all) return;
     const base = state.course
-      ? sort.all.filter((t) => String(t.courseName || '').trim() === state.course)
+      ? sort.all.filter((t) => cleanCourse(t.courseName) === state.course)
       : sort.all;
     const sorted = sortTasks(base);
     sort.total = sorted.length;
@@ -1158,6 +1181,187 @@
     if (state.sort === 'submit' && !sort.submitMap) refreshSort(true);
   }
 
+  /* ---------- 合并下拉：窄窗口下把几个控件收进一个下拉 ---------- */
+  // 第一项是占位项，显示当前状态的摘要；选中任何真实选项后都会回到它，
+  // 所以下拉里永远能靠「✓」看到每个分组当前选的是哪一项。
+  function buildMerge(kind, label) {
+    const wrap = doc.createElement('div');
+    wrap.className = 'yts-merge-wrap yts-merge-' + kind;
+    const sel = doc.createElement('select');
+    sel.className = 'yts-merge';
+    sel.setAttribute('aria-label', label);
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      sel.selectedIndex = 0;
+      if (!v) return;
+      const i = v.indexOf(':');
+      const k = v.slice(0, i);
+      const val = v.slice(i + 1);
+      if (k === 'sort') setSort(val);
+      else if (k === 'dir') setDir(val);
+      else if (k === 'course') setCourse(val);
+      else if (k === 'filter') { state.filter = val; applyFilter(); }
+      renderBar();
+    });
+    wrap.appendChild(sel);
+    return { wrap: wrap, sel: sel };
+  }
+
+  function mergeBase(v) {
+    const i = v.indexOf(':');
+    const k = v.slice(0, i);
+    const val = v.slice(i + 1);
+    if (k === 'sort') { const s = SORTS.find((x) => x.key === val); return s ? s.label : val; }
+    if (k === 'dir') return val === 'asc' ? '最早在前' : '最新在前';
+    if (k === 'filter') {
+      const c = CHIPS.find((x) => x.key === val);
+      const n = bar && bar.querySelector('.yts-chip[data-key="' + val + '"] .yts-chip-n');
+      const t = n ? n.textContent.trim() : '';
+      return (c ? c.label : val) + (t ? '（' + t + '）' : '');
+    }
+    if (k === 'course') return val || '全部课程';
+    return val;
+  }
+
+  function mergeOn(v) {
+    const i = v.indexOf(':');
+    const k = v.slice(0, i);
+    const val = v.slice(i + 1);
+    if (k === 'sort') return state.sort === val;
+    if (k === 'dir') return state.sortDir === val;
+    if (k === 'filter') return state.filter === val;
+    if (k === 'course') return state.course === val;
+    return false;
+  }
+
+  // 结构（分组和选项）变了才重建；文案和勾选每次都刷，但不碰 DOM 结构，
+  // 这样下拉开着的时候也不会被关掉。summaries 是占位文字的候选（完整 → 最短），
+  // 实际显示哪一条由 fitMergeText 按下拉当下的宽度挑。
+  function syncMerge(sel, groups, summaries) {
+    sel.summaries = summaries;
+    const sig = groups.map((g) => g.label + '>' + g.items.join(',')).join('|');
+    if (sel.dataset.sig !== sig) {
+      sel.dataset.sig = sig;
+      sel.textContent = '';
+      const ph = doc.createElement('option');
+      ph.value = '';
+      sel.appendChild(ph);
+      groups.forEach((g) => {
+        const og = doc.createElement('optgroup');
+        og.label = g.label;
+        g.items.forEach((v) => {
+          const o = doc.createElement('option');
+          o.value = v;
+          og.appendChild(o);
+        });
+        sel.appendChild(og);
+      });
+      sel.selectedIndex = 0;
+    }
+    const ph = sel.options[0];
+    if (ph && ph.textContent !== summaries[0]) ph.textContent = summaries[0];
+    for (let i = 1; i < sel.options.length; i++) {
+      const o = sel.options[i];
+      const t = (mergeOn(o.value) ? '✓ ' : '') + mergeBase(o.value);
+      if (o.textContent !== t) o.textContent = t;
+    }
+  }
+
+  function uniq(list) {
+    return Array.from(new Set(list.filter(Boolean)));
+  }
+
+  // 量一段文字在合并下拉里占多宽：用一个看不见的 span，字体跟下拉一致
+  let measureEl = null;
+  const MERGE_PAD = 40; // 下拉左右内边距 12 + 26，再留 2px 富余
+
+  function textW(text) {
+    if (!measureEl || !measureEl.isConnected) {
+      measureEl = doc.createElement('span');
+      measureEl.className = 'yts-measure';
+      measureEl.setAttribute('aria-hidden', 'true');
+      (bar || doc.body).appendChild(measureEl);
+    }
+    measureEl.textContent = text;
+    return measureEl.getBoundingClientRect().width;
+  }
+
+  // 下拉被挤窄时，占位文字退到放得下的那一版，别被截成「排序 · …」这种半截话。
+  // 下拉开着（拿着焦点）的时候不动它，免得把弹层关掉。
+  function fitMergeText() {
+    if (!bar || !parts || !parts.mergeSort) return;
+    [parts.mergeSort, parts.mergeAll, parts.mergeFilter].forEach((m) => {
+      const sel = m.sel;
+      const ph = sel.options[0];
+      const list = sel.summaries;
+      if (!ph || !list || !list.length || !sel.clientWidth) return; // 看不见：先留完整文案，等显示出来再挑
+      if (doc.activeElement === sel) return;
+      const avail = sel.clientWidth - MERGE_PAD;
+      let text = list[list.length - 1];
+      for (let i = 0; i < list.length; i++) {
+        if (textW(list[i]) <= avail) { text = list[i]; break; }
+      }
+      if (ph.textContent !== text) ph.textContent = text;
+    });
+  }
+
+  function renderMerge() {
+    if (!bar || !parts || !parts.mergeSort) return;
+    const list = course.list || [];
+    const courseItems = ['course:'].concat(list.map((n) => 'course:' + n));
+    const sortItems = SORTS.map((s) => 'sort:' + s.key);
+    const dirItems = ['dir:desc', 'dir:asc'];
+    const filterItems = CHIPS.map((c) => 'filter:' + c.key);
+    const s = SORTS.find((x) => x.key === state.sort);
+    const arrow = state.sort === 'default' ? '' : (state.sortDir === 'asc' ? ' ↑' : ' ↓');
+    const sLabel = s ? s.label : '';
+    const sShort = s ? s.short : '';
+    syncMerge(parts.mergeSort.sel, [
+      { label: '排序方式', items: sortItems },
+      { label: '方向', items: dirItems },
+    ], uniq(['排序 · ' + sLabel + arrow, sLabel + arrow, sShort + arrow]));
+    syncMerge(parts.mergeAll.sel, [
+      { label: '课程', items: courseItems },
+      { label: '排序方式', items: sortItems },
+      { label: '方向', items: dirItems },
+    ], ['筛选与排序', '筛选排序', '筛选']);
+    const f = CHIPS.find((x) => x.key === state.filter);
+    const fLabel = f ? f.label : '';
+    syncMerge(parts.mergeFilter.sel, [
+      { label: '时间', items: filterItems },
+      { label: '课程', items: courseItems },
+    ], uniq(['筛选 · ' + fLabel, fLabel]));
+    fitMergeText();
+  }
+
+  /* ---------- 图标按钮的提示 ---------- */
+  // 工具条自己会裁掉溢出（横向滚动兜底），所以提示不能放在按钮里用 ::after 画，
+  // 统一挂在 body 上，鼠标移上去时按按钮的位置定位。
+  let tipEl = null;
+
+  function hideTip() {
+    if (tipEl) tipEl.classList.remove('is-in');
+  }
+
+  function showTip(target) {
+    const btn = target && target.closest ? target.closest('.yts-chip, .yts-seg, .yts-dir') : null;
+    if (!btn || !bar || !bar.contains(btn)) return hideTip();
+    const txt = btn.querySelector('.yts-txt, .yts-dir-text');
+    if (txt && getComputedStyle(txt).display !== 'none') return hideTip(); // 文字还在，不用提示
+    const text = btn.dataset.tip || '';
+    if (!text) return hideTip();
+    if (!tipEl || !tipEl.isConnected) {
+      tipEl = doc.createElement('div');
+      tipEl.className = 'yts-tip';
+      doc.body.appendChild(tipEl);
+    }
+    if (tipEl.textContent !== text) tipEl.textContent = text;
+    const b = btn.getBoundingClientRect();
+    tipEl.style.left = Math.round(b.left + b.width / 2) + 'px';
+    tipEl.style.top = Math.round(b.bottom + 8) + 'px';
+    tipEl.classList.add('is-in');
+  }
+
   /* ---------- 工具条 ---------- */
   function buildBar() {
     bar = doc.createElement('div');
@@ -1173,10 +1377,17 @@
       b.type = 'button';
       b.className = 'yts-chip';
       b.dataset.key = c.key;
+      b.setAttribute('aria-label', c.label);
+      b.dataset.tip = c.label;
+      const ico = doc.createElement('span');
+      ico.className = 'yts-ico';
+      ico.innerHTML = iconSvg('filter_' + c.key);
       const t = doc.createElement('span');
+      t.className = 'yts-txt';
       t.textContent = c.label;
       const n = doc.createElement('span');
       n.className = 'yts-chip-n';
+      b.appendChild(ico);
       b.appendChild(t);
       b.appendChild(n);
       b.addEventListener('click', () => {
@@ -1198,13 +1409,34 @@
       b.type = 'button';
       b.className = 'yts-seg';
       b.dataset.key = s.key;
-      b.textContent = s.label;
+      b.setAttribute('aria-label', s.label);
+      b.dataset.tip = s.label;
+      const ico = doc.createElement('span');
+      ico.className = 'yts-ico';
+      ico.innerHTML = iconSvg('sort_' + s.key);
+      const t = doc.createElement('span');
+      t.className = 'yts-txt';
+      t.textContent = s.label;
+      b.appendChild(ico);
+      b.appendChild(t);
       b.addEventListener('click', () => setSort(s.key));
       sortBox.appendChild(b);
     });
     const dir = doc.createElement('button');
     dir.type = 'button';
     dir.className = 'yts-dir';
+    dir.setAttribute('aria-label', '排序方向');
+    // 箭头和文字分开：窄窗口下只留箭头（CSS 把文字收起来）。
+    // 图标档用跟其它图标同一套的描边箭头（dir_up / dir_down）：字形箭头太细，撑不起一个圆钮
+    const dirArrow = doc.createElement('span');
+    dirArrow.className = 'yts-dir-arrow';
+    const dirSvg = doc.createElement('span');
+    dirSvg.className = 'yts-dir-svg';
+    const dirText = doc.createElement('span');
+    dirText.className = 'yts-dir-text';
+    dir.appendChild(dirArrow);
+    dir.appendChild(dirSvg);
+    dir.appendChild(dirText);
     dir.addEventListener('click', toggleDir);
     sortBox.appendChild(dir);
     left.appendChild(sortBox);
@@ -1249,6 +1481,14 @@
     courseWrap.appendChild(courseSel);
     left.appendChild(courseWrap);
 
+    // 窄窗口用的合并下拉：排序 + 方向、课程 + 排序 + 方向、筛选 + 课程（见 fitBar 的档位）
+    const mergeSort = buildMerge('sort', '排序方式与方向');
+    const mergeAll = buildMerge('all', '筛选与排序');
+    const mergeFilter = buildMerge('filter', '筛选与课程');
+    left.appendChild(mergeSort.wrap);
+    left.appendChild(mergeAll.wrap);
+    left.appendChild(mergeFilter.wrap);
+
     // 视图切换也拿掉了：只保留卡片视图
 
     bar.appendChild(left);
@@ -1260,10 +1500,19 @@
     else if (head) head.appendChild(bar);
     else doc.body.appendChild(bar);
     parts = {
-      chips: chips, sortBox: sortBox, dir: dir, sum: sum, pager: pager,
+      chips: chips, sortBox: sortBox, dir: dir, dirArrow: dirArrow, dirSvg: dirSvg, dirText: dirText, sum: sum, pager: pager,
       prev: prev, next: next, num: numEl,
       courseWrap: courseWrap, course: courseSel,
+      mergeSort: mergeSort, mergeAll: mergeAll, mergeFilter: mergeFilter,
     };
+    bar.addEventListener('mouseover', (e) => showTip(e.target));
+    bar.addEventListener('mouseout', (e) => {
+      // 还在工具条里换子元素（按钮里的图标 ↔ 按钮自己）：交给 mouseover 处理，别让提示闪一下
+      const to = e.relatedTarget;
+      if (to && bar.contains(to)) return;
+      hideTip();
+    });
+    bar.addEventListener('mousedown', hideTip);
   }
 
   function setSort(key) {
@@ -1277,13 +1526,18 @@
     refreshSort(true);
   }
 
-  function toggleDir() {
-    state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+  function setDir(d) {
+    if (state.sortDir === d) return;
+    state.sortDir = d;
     state.page = 1;
     writeSettings();
     flipCapture();
     flipPending();
     refreshSort(true);
+  }
+
+  function toggleDir() {
+    setDir(state.sortDir === 'asc' ? 'desc' : 'asc');
   }
 
   function gotoPage(n) {
@@ -1312,9 +1566,16 @@
   /* ---------- 课程筛选 ---------- */
   const course = { list: [], sig: '', loading: false };
 
+  // 卡片上课程名前面那个 <i class="iconfont2"> 里装的是图标字体的私用区字符（U+E68C 之类）。
+  // 卡片上有图标字体兜着，看起来是个小图标；可下拉选项是原生 <select>，没有那个字体，
+  // 会显示成一个没人认识的方块。选项文本和筛选比对都用去掉这些字符之后的名字。
+  function cleanCourse(name) {
+    return String(name || '').replace(/[\uE000-\uF8FF\u200B-\u200D\uFEFF]/g, '').trim();
+  }
+
   function cardCourse(box) {
     const el = box.querySelector('[class*="courseName___"]');
-    return el ? (el.textContent || '').trim() : '';
+    return el ? cleanCourse(el.textContent) : '';
   }
 
   function domCourses() {
@@ -1361,7 +1622,7 @@
     try {
       const cached = sort.all && sort.sig === sig ? sort.all : null;
       (cached ? Promise.resolve(cached) : loadAll(p))
-        .then((all) => done(Array.from(new Set(all.map((t) => String(t.courseName || '').trim()).filter(Boolean))).sort()))
+        .then((all) => done(Array.from(new Set(all.map((t) => cleanCourse(t.courseName)).filter(Boolean))).sort()))
         .catch(() => done(domCourses()));
     } catch (e) {
       done(domCourses());
@@ -1369,7 +1630,7 @@
   }
 
   function setCourse(name) {
-    const v = String(name || '');
+    const v = cleanCourse(name);
     if (state.course === v) return;
     state.course = v;
     state.page = 1;
@@ -1446,6 +1707,7 @@
     renderCourse();
     const todo = isTodoTab();
     const sortableTab = isSortableTab();
+    bar.classList.toggle('yts-bar-todo', todo);
     if (parts.chips.hidden !== !todo) parts.chips.hidden = !todo;
     if (parts.sortBox.hidden !== !sortableTab) parts.sortBox.hidden = !sortableTab;
 
@@ -1455,7 +1717,15 @@
     });
     const showDir = state.sort !== 'default';
     if (parts.dir.hidden !== !showDir) parts.dir.hidden = !showDir;
-    setText(parts.dir, state.sortDir === 'asc' ? '↑ 最早在前' : '↓ 最新在前');
+    const dirAsc = state.sortDir === 'asc';
+    if (parts.dirArrow.textContent !== (dirAsc ? '↑' : '↓')) parts.dirArrow.textContent = dirAsc ? '↑' : '↓';
+    const dirIco = dirAsc ? 'dir_up' : 'dir_down';
+    if (parts.dirSvg.dataset.ico !== dirIco) {
+      parts.dirSvg.dataset.ico = dirIco;
+      parts.dirSvg.innerHTML = iconSvg(dirIco);
+    }
+    setText(parts.dirText, dirAsc ? '最早在前' : '最新在前');
+    parts.dir.dataset.tip = dirAsc ? '最早在前' : '最新在前';
 
     let label = '';
     let showPager = false;
@@ -1484,6 +1754,8 @@
       if (parts.prev.disabled !== prevOff) parts.prev.disabled = prevOff;
       if (parts.next.disabled !== nextOff) parts.next.disabled = nextOff;
     }
+    renderMerge();
+    fitBar();
   }
 
   function ensureBar() {
@@ -1505,6 +1777,7 @@
     }
     root.classList.add('yts-has-bar');
     layoutBar();
+    fitBar();
     if (!isTodoTab()) {
       // 筛选只对「待完成」有意义
       state.filter = 'all';
@@ -1518,6 +1791,87 @@
     if (!head) return;
     // 顶栏是固定定位的：把它的高度写回变量，列表容器据此把内容顶下去
     root.style.setProperty('--yts-head-h', head.offsetHeight + 'px');
+  }
+
+  /* ---------- 窄窗口：工具条逐级折叠（不让位、不折行） ---------- */
+  // 0 全宽 → 1 方向按钮收成图标 → 2 胶囊全部收成图标圆钮 → 3 两个控件合成一个下拉
+  // → 4 三个控件合成一个总下拉（待完成页签没有排序，最多到 3）。
+  // 每一档都实际量一遍「左边这组放不放得下」，放不下就降一档；折到最窄还放不下，
+  // 才把平台自己的搜索框藏掉腾地方（窗口放宽后自动还回去）。
+  // 数量文字和翻页全程保留；工具条始终一行。
+  let fitSig = '';
+  let searchW = 0;
+
+  function applyStage(s) {
+    if (bar.dataset.ytsStage === String(s)) return;
+    bar.dataset.ytsStage = String(s);
+    bar.classList.toggle('yts-dir-ico', s >= 1);
+    bar.classList.toggle('yts-ico-mode', s >= 2);
+    bar.classList.toggle('yts-merged', s >= 3);
+    bar.classList.toggle('yts-merged-all', s >= 4);
+  }
+
+  function pickStage(left, max) {
+    for (let s = 0; s < max; s++) {
+      applyStage(s);
+      if (left.scrollWidth <= left.clientWidth + 1) return s;
+    }
+    applyStage(max);
+    return max;
+  }
+
+  function contentWidth(left) {
+    let w = 0;
+    let n = 0;
+    for (const c of left.children) {
+      if (c.hidden || getComputedStyle(c).display === 'none') continue;
+      w += c.getBoundingClientRect().width;
+      n++;
+    }
+    return w + Math.max(0, n - 1) * 4; // .yts-left 的 gap 是 4px
+  }
+
+  function fitBar() {
+    if (!bar || !bar.isConnected || !parts) {
+      root.classList.remove('yts-need-room');
+      fitSig = '';
+      return;
+    }
+    const left = bar.querySelector('.yts-left');
+    const right = bar.querySelector('.yts-right');
+    if (!left || !right) return;
+    const max = isTodoTab() ? 3 : 4;
+    const hidden = root.classList.contains('yts-need-room');
+    // 宽度、页签、显隐和数量都没变就不重算：renderBar 每次都会调 fitBar
+    const sig = [bar.clientWidth, max, hidden, parts.chips.hidden, parts.sortBox.hidden, parts.dir.hidden,
+      parts.pager.hidden, parts.courseWrap.hidden, parts.sum.textContent, (course.list || []).length].join('|');
+    if (sig === fitSig) return;
+    fitSig = sig;
+
+    const search = doc.querySelector('[class*="searchMain___"]');
+    if (search && search.offsetWidth) searchW = search.offsetWidth + 14;
+    // 先按当前宽度选一档
+    let s = pickStage(left, max);
+    // 再量「最窄一档」需要多宽：放不下才藏平台搜索框腾地方，而且档位不回头
+    // （否则窗口更窄反而会多出控件来）；窗口放宽到还回去也放得下时，再按新宽度重选。
+    applyStage(max);
+    const needMax = contentWidth(left) + 10 + right.offsetWidth;
+    const avail = bar.clientWidth;
+    if (avail < needMax - 1) {
+      if (!hidden && searchW) {
+        root.classList.add('yts-need-room');
+        fitSig = '';
+      }
+      s = max;
+    } else if (hidden && avail - searchW >= needMax + 40) {
+      root.classList.remove('yts-need-room');
+      fitSig = '';
+      s = pickStage(left, max);
+    }
+    applyStage(s);
+    fitMergeText();
+    hideTip();
+    syncChipInd();
   }
 
   function applyFilter() {
@@ -1595,6 +1949,9 @@
       });
       const sum = bar.querySelector('.yts-bar-label');
       tickText(sum, key === 'all' && !state.course ? '共 ' + counts.all + ' 项' : '显示 ' + shown + ' / ' + counts.all + ' 项');
+      // 数量文字变了、筛选变了，合并下拉的文案和档位都要跟着刷新
+      renderMerge();
+      fitBar();
     }
     if (emptyEl) emptyEl.hidden = !((key !== 'all' || state.course) && shown === 0);
     if (root.dataset.ytsFilterSig !== sig) root.dataset.ytsFilterSig = sig;
@@ -1627,7 +1984,10 @@
     if (emptyEl) { emptyEl.remove(); emptyEl = null; }
     if (tabInd) { tabInd.remove(); tabInd = null; }
     flipReset();
-    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-list-anim');
+    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-list-anim', 'yts-need-room');
+    if (tipEl) { tipEl.remove(); tipEl = null; }
+    if (measureEl) { measureEl.remove(); measureEl = null; }
+    fitSig = '';
     root.style.removeProperty('--yts-head-h');
     doc.querySelectorAll('[data-yts-scroll]').forEach((n) => { delete n.dataset.ytsScroll; });
     doc.querySelectorAll('[data-yts-has]').forEach((n) => n.removeAttribute('data-yts-has'));
@@ -3954,7 +4314,7 @@
   }).observe(doc, { childList: true, subtree: true, characterData: true });
   window.addEventListener('hashchange', () => { syncRoute(); pageStart(false); schedule(); });
   window.addEventListener('resize', () => {
-    if (bar) layoutBar();
+    if (bar) { fitBar(); layoutBar(); }
     syncTabInd();
     syncChipInd();
     syncSliders();

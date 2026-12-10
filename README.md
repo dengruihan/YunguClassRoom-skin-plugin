@@ -4,7 +4,7 @@
 
 > A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — Notion-style cards, countdowns, system-following dark mode, task sorting, and a unified settings page. Everything runs locally; nothing is uploaded.
 
-**当前版本：v2.2.2** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
+**当前版本：v2.2.3** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
 
 ---
 
@@ -15,6 +15,7 @@
 - **侧栏自适应**：宽度封顶 104px（窗口窄的时候收一点，名字 / 标签太长用省略号，侧栏绝不更宽）；窗口矮的时候导航条目等比压缩（图标、文字、内边距一起缩），侧栏里不会出现滚动条
 - **任务列表重排**：卡片只留「课程名 / 倒计时 + 截止时间 / 状态」，预计用时和布置日期不再占地方；平台自带的筛选控件隐藏，换成插件自己的一套
 - **课程筛选**：顶栏下拉按课程过滤当前页（已交 / 已归档页签跨页筛选）
+- **窄窗口逐级折叠**：工具条永远一行，数量和翻页不让位。窗口变窄时依次把排序 / 筛选按钮收成图标圆钮（hover 出提示）→ 两个控件合成一个下拉 → 三个合成一个总下拉 → 还放不下才藏起平台自己的搜索框；合并下拉的占位文字会按宽度退到短版，不会被截成半截话
 - **倒计时与紧急度标记**：临近截止的任务会被标出来，逾期的会呼吸
 - **学校校历重排**：去掉斑马底色改成 1px 列线，今天一列高亮、周末两列压淡，事件块错峰入场；深色下保留学校水印；行与行之间那些横向虚线也去掉了
 - **课表只留日历视图**：平台另外三个视图按钮和它自带的导出都隐藏，换成插件自己的「导出」按钮

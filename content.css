@@ -379,7 +379,7 @@ html.yts-frame.yts-on.yts-route-task .yts-bar {
   display: flex !important;
   align-items: center;
   gap: 10px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   height: 56px;
   background: transparent;
@@ -398,11 +398,24 @@ html.yts-frame.yts-on.yts-route-task .yts-view {
   gap: 4px;
 }
 
+/* 左边这组永远不画到右边去：宽度让出来，放不下的部分裁掉（可以横向滚，滚动条藏起来）。
+   上下各留 6px，别把胶囊选中底那圈投影一起裁掉。 */
 html.yts-frame.yts-on.yts-route-task .yts-left {
+  flex: 1 1 0;
   min-width: 0;
+  margin: -6px 0;
+  padding: 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-left::-webkit-scrollbar {
+  display: none;
 }
 
 html.yts-frame.yts-on.yts-route-task .yts-right {
+  flex: 0 0 auto;
   margin-left: auto;
   gap: 10px;
 }
@@ -507,13 +520,20 @@ html.yts-frame.yts-on.yts-route-task .yts-course-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
+  /* 放不下时先让课程下拉自己收，收到 104px 为止——盒子不能比下拉自己的最小宽度还窄，
+     否则下拉会从盒子里溢出来，压到右边的控件上 */
+  flex: 0 1 auto;
+  min-width: 104px;
 }
 
-html.yts-frame.yts-on.yts-route-task .yts-course {
+html.yts-frame.yts-on.yts-route-task .yts-course,
+html.yts-frame.yts-on.yts-route-task .yts-merge {
   appearance: none;
   -webkit-appearance: none;
   height: 30px;
-  max-width: 190px;
+  width: 190px;
+  max-width: 100%;
+  min-width: 104px;
   margin: 0;
   padding: 0 26px 0 12px;
   border: 1px solid var(--yts-border);
@@ -529,13 +549,16 @@ html.yts-frame.yts-on.yts-route-task .yts-course {
 }
 
 html.yts-frame.yts-on.yts-route-task .yts-course:hover,
-html.yts-frame.yts-on.yts-route-task .yts-course:focus {
+html.yts-frame.yts-on.yts-route-task .yts-course:focus,
+html.yts-frame.yts-on.yts-route-task .yts-merge:hover,
+html.yts-frame.yts-on.yts-route-task .yts-merge:focus {
   border-color: var(--yts-border-strong);
   color: var(--yts-text);
   outline: none;
 }
 
-html.yts-frame.yts-on.yts-route-task .yts-course-wrap::after {
+html.yts-frame.yts-on.yts-route-task .yts-course-wrap::after,
+html.yts-frame.yts-on.yts-route-task .yts-merge-wrap::after {
   content: "";
   position: absolute;
   right: 11px;
@@ -549,7 +572,8 @@ html.yts-frame.yts-on.yts-route-task .yts-course-wrap::after {
   pointer-events: none;
 }
 
-html.yts-frame.yts-on.yts-route-task .yts-course option {
+html.yts-frame.yts-on.yts-route-task .yts-course option,
+html.yts-frame.yts-on.yts-route-task .yts-merge option {
   color: #37352f;
 }
 
@@ -642,8 +666,156 @@ html.yts-frame.yts-on.yts-route-task .yts-seg[aria-pressed="true"] {
 html.yts-frame.yts-on.yts-route-task .yts-dir {
   margin-left: 6px;
   padding: 0 10px;
+  gap: 4px;
   border: 1px solid var(--yts-border);
   font-size: 12px;
+}
+
+/* ---------- 窄窗口：工具条逐级折叠（不让位、不折行） ----------
+   档位由 content.js 的 fitBar() 实测「左边这组放不放得下」后挂在工具条上
+   （data-yts-stage，配套的 yts-dir-ico / yts-ico-mode / yts-merged / yts-merged-all 类）：
+   0 全宽 → 1 方向按钮收成图标 → 2 胶囊全部收成图标圆钮（hover 出提示）
+   → 3 两个控件合成一个下拉 → 4 三个控件合成一个总下拉。
+   数量文字和翻页全程保留；工具条始终一行，实在放不下的部分横向滚动兜底。
+   这一段必须放在 .yts-seg / .yts-dir 的基础样式之后，否则同优先级的 padding 会被盖回去。 */
+
+/* 图标和合并下拉在宽的时候都不出现 */
+html.yts-frame.yts-on.yts-route-task .yts-ico {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-ico > svg {
+  display: block;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-merge-wrap {
+  position: relative;
+  display: none;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 88px;
+}
+
+/* 档位 1：方向按钮收成图标 */
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-text {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir {
+  box-sizing: border-box;
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* 档位 2：胶囊收成图标圆钮 */
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-ico {
+  display: inline-flex;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-txt,
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-chip-n {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-chip,
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-seg {
+  box-sizing: border-box;
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* 档位 3：两个控件合成一个下拉（已交：排序 + 方向；待完成：筛选 + 课程） */
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged .yts-sort,
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged .yts-chips {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged.yts-bar-todo .yts-course-wrap,
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged-all .yts-course-wrap {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged:not(.yts-bar-todo) .yts-merge-sort,
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged.yts-bar-todo .yts-merge-filter {
+  display: inline-flex;
+}
+
+/* 档位 4：三个控件合成一个总下拉（课程 + 排序 + 方向） */
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged-all:not(.yts-bar-todo) .yts-merge-sort {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged-all:not(.yts-bar-todo) .yts-merge-all {
+  display: inline-flex;
+}
+
+/* 合并下拉宽度固定，不跟着最长选项走（原生下拉会按最长选项撑开）；
+   实在放不下可以收到 88px，占位文字退到短版（content.js 的 fitMergeText），不会被截成半截话 */
+html.yts-frame.yts-on.yts-route-task .yts-merge-sort .yts-merge {
+  width: 160px;
+  min-width: 88px;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-merge-all .yts-merge,
+html.yts-frame.yts-on.yts-route-task .yts-merge-filter .yts-merge {
+  width: 120px;
+  min-width: 88px;
+}
+
+/* 量字宽用的隐形 span：字体跟合并下拉一致（content.js 的 textW） */
+.yts-measure {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 方向按钮的图标档：换成跟其它图标同一套的描边箭头 */
+html.yts-frame.yts-on.yts-route-task .yts-dir-svg {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-dir-svg > svg {
+  display: block;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-arrow {
+  display: none;
+}
+
+html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-svg {
+  display: inline-flex;
+}
+
+/* 图标按钮的提示：工具条会裁掉溢出，所以提示挂在 body 上（content.js 定位） */
+.yts-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, 0);
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--yts-text);
+  color: var(--yts-bg);
+  font: 500 12px/1.3 var(--yts-font);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.yts-tip.is-in {
+  opacity: 1;
+}
+
+/* 折到最窄一档还放不下：藏掉平台自己的搜索框，把它的位置让给工具条 */
+html.yts-frame.yts-on.yts-route-task.yts-need-room [class*="searchMain___"] {
+  display: none !important;
 }
 
 /* 工具条里的翻页 */

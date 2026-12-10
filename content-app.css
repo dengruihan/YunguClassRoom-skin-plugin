@@ -3013,3 +3013,90 @@ html.yts-on.yts-dark .yts-shimmer {
   background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.07) 50%, transparent 70%) !important;
 }
 
+/* =====================================================================
+ * 站内信页（#/station/notice）深色
+ * ---------------------------------------------------------------------
+ * 平台把这一页的底色、页签、卡片、图标底都写死成浅色，深色下只有侧栏是暗的。
+ * 类名是 CSS Modules（index_xxx-<hash>），hash 会随平台发版变，所以只匹配前缀。
+ * ===================================================================== */
+html.yts-on.yts-dark.yts-route-notice [class*="index_page-"] {
+  background: transparent !important;
+}
+
+/* 顶部 Unread / Read / All */
+html.yts-on.yts-dark.yts-route-notice [class*="index_tabs-"] {
+  background: var(--yts-hover) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_tab-"] {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_tabActive-"] {
+  background: var(--yts-surface) !important;
+  color: var(--yts-text) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* 消息卡片 */
+html.yts-on.yts-dark.yts-route-notice [class*="index_noticeCard-"] {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_noticeCard-"]:hover {
+  background: #262626 !important;
+  border-color: var(--yts-border-strong) !important;
+}
+
+/* 已读的比未读的再暗一点，两种状态在深色下也分得开 */
+html.yts-on.yts-dark.yts-route-notice [class*="index_noticeCardRead-"] {
+  background: rgba(255, 255, 255, 0.03) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_noticeCardRead-"]:hover {
+  background: var(--yts-hover) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_cardTitle-"] {
+  color: var(--yts-text) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_cardContent-"] {
+  color: var(--yts-text-2) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_cardMeta-"] {
+  color: var(--yts-text-3) !important;
+}
+
+/* 图标：更新类是蓝的，需要注意是橙的 */
+html.yts-on.yts-dark.yts-route-notice [class*="index_cardIcon-"] {
+  background: var(--yts-accent-soft) !important;
+  color: var(--yts-accent) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_typeAttention-"] [class*="index_cardIcon-"] {
+  background: var(--yts-orange-soft) !important;
+  color: var(--yts-orange) !important;
+}
+
+/* 空状态 */
+html.yts-on.yts-dark.yts-route-notice [class*="index_emptyState-"] {
+  background: var(--yts-surface) !important;
+  border-color: var(--yts-border) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_emptyIcon-"] {
+  background: var(--yts-accent-soft) !important;
+  color: var(--yts-accent) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_emptyTitle-"] {
+  color: var(--yts-text) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_emptyDesc-"] {
+  color: var(--yts-text-3) !important;
+}
+
