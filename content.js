@@ -45,6 +45,8 @@
     view: 'card',
     insights: false,
     motion: 'full',
+    markAll: false, // 所有任务都可标记为已交（插件自己补按钮）
+    pasteSubmit: false, // 粘贴文件传完是否直接提交（默认只上传，提交留给用户点）
   };
   const hasExt = typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
 
@@ -104,6 +106,8 @@
     view: 'card',
     insights: false,
     motion: 'full',
+    markAll: false,
+    pasteSubmit: false,
     course: '',
     filter: 'all',
     sort: 'default',
@@ -244,6 +248,8 @@
     if (out.view !== 'card' && out.view !== 'row') out.view = 'card';
     out.insights = out.insights === true;
     if (!MOTIONS.some((x) => x.key === out.motion)) out.motion = 'full';
+    out.markAll = out.markAll === true;
+    if (typeof out.pasteSubmit !== 'boolean') out.pasteSubmit = false;
     // 启动动画的两项也要原样带回来：写设置时漏掉它们会被重置成默认
     if (typeof out.splash !== 'boolean') out.splash = true;
     if (out.splashEvery !== 'daily' && out.splashEvery !== 'session') out.splashEvery = 'always';
@@ -320,6 +326,8 @@
       view: state.view,
       insights: state.insights,
       motion: state.motion,
+      markAll: state.markAll,
+      pasteSubmit: state.pasteSubmit,
     };
     mirror(payload);
     if (hasExt) {
@@ -341,6 +349,8 @@
     state.view = 'card';
     state.insights = !!s.insights;
     state.motion = s.motion;
+    state.markAll = !!s.markAll;
+    state.pasteSubmit = s.pasteSubmit === true;
   }
 
   // 深色模式要连外层外壳一起压暗，所以把状态同步到顶层文档
@@ -859,6 +869,11 @@
     }
     if (msg.name === 'overview') {
       xqOnData(msg.payload);
+      return;
+    }
+    if (msg.name === 'achievement') {
+      scoreRateOnData(msg.payload);
+      markOnData(msg.payload);
       return;
     }
     if (msg.name === 'notice-read') {
@@ -2189,7 +2204,8 @@
   // 响应里每门课带一个公钥），页面自己解密后画成 canvas 雷达图，而且那个图没配 tooltip，
   // 所以界面上读不到数值。这里把页面自己那次 /api/listLearningOverview 的响应接过来
   // （bridge.js 转发，不额外发请求），用同一个算法解密，再在内容区最前面追加一张表。
-  const XQ_FIELDS = ['radarMapScore', 'totalScore', 'maximumCourseScore', 'courseAverage', 'minimumCourseScore', 'medianScore'];
+  // 只解密要显示的几列：最高分 / 最低分不显示，也就不解密（每门课省两次大数模幂）。
+  const XQ_FIELDS = ['radarMapScore', 'totalScore', 'courseAverage', 'medianScore'];
   const xq = {
     rows: null, // 解密后的课程数组
     sig: '', // 已经画到面板上的那份数据的签名
@@ -2197,6 +2213,12 @@
     asked: false,
     collapsed: false,
     note: '',
+    uid: '', // 面板这份数据对应的 studentUserId（成绩组成要用同一个）
+    semId: '', // 同上，semesterId
+    courseKey: '', // 课程集合的签名：换了学期就把展开状态和缓存清掉
+    open: {}, // 展开了成绩组成的 courseId
+    comp: {}, // courseId → { state, cats, level, levelColor }
+    compVer: 0, // 任何一门课的成绩组成变了就 +1，用来触发重画
   };
 
   function xqEl(tag, cls, text) {
@@ -2302,6 +2324,18 @@
       list = null;
     }
     if (!Array.isArray(list)) return;
+    // 成绩组成必须跟面板这份数据走同一个学期、同一个学生
+    const url = payload && payload.url ? String(payload.url) : '';
+    const mS = /[?&]semesterId=([^&]+)/.exec(url);
+    const mU = /[?&]studentUserId=([^&]+)/.exec(url);
+    if (mS) xq.semId = mS[1];
+    if (mU) xq.uid = mU[1];
+    const key = list.map((r) => r.courseId).join(',');
+    if (key !== xq.courseKey) {
+      xq.courseKey = key;
+      xq.open = {};
+      xq.comp = {};
+    }
     xq.rows = xqDecryptAll(list);
     xq.sig = ''; // 让下一次调度重画
     schedule();
@@ -2362,7 +2396,7 @@
   }
 
   function xqCsv() {
-    const head = ['课程', '我的成绩', '满分', '课程最高分', '课程平均分', '课程最低分', '中位数', '超越同龄人', '等级', '难度系数', '出勤率', '任务提交率', '任务准时提交率', '高光时刻'];
+    const head = ['课程', '我的成绩', '满分', '课程平均分', '中位数', '难度系数', '出勤率', '任务提交率', '任务准时提交率', '高光时刻'];
     const esc = (v) => {
       const s = v === null || v === undefined ? '' : String(v);
       return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
@@ -2370,9 +2404,8 @@
     const lines = [head.join(',')];
     for (const r of xq.rows || []) {
       lines.push([
-        r.courseName, r.radarMapScore, r.totalScore, r.maximumCourseScore, r.courseAverage,
-        r.minimumCourseScore, r.medianScore, r.gradeRank, r.courseScoreLevel, r.difficultyFactor,
-        r.attendanceRate, r.taskSubmissionRate, r.punctualitySubmissionRate,
+        r.courseName, r.radarMapScore, r.totalScore, r.courseAverage, r.medianScore,
+        r.difficultyFactor, r.attendanceRate, r.taskSubmissionRate, r.punctualitySubmissionRate,
         r.highlightNum === null || r.highlightNum === undefined ? '' : r.highlightNum,
       ].map(esc).join(','));
     }
@@ -2414,6 +2447,142 @@
     xqCopyFallback(text, done);
   }
 
+  /* ---------- 学情面板：点课程名，就地展开这门课的成绩组成 ---------- */
+  // 平台把「总成绩由哪些成绩组成」放在课程成绩页里（类别 → 评价项），学情总览页只有一个
+  // 雷达图。这里点课程名就地展开：/api/studentInfoAndCourseScore 给官方总成绩（等级），
+  // /api/listEvaluationScoreByStuId 给类别树。两支接口都要同一个 studentUserId /
+  // courseId / semesterId；组合不成立时返回 code=1001「用户无权限」，统一当「没有数据」。
+  function xqIds() {
+    if (xq.uid && xq.semId) return Promise.resolve();
+    const j = (u) => fetch(u, { credentials: 'include' }).then((r) => r.json());
+    return j('/api/currentUser')
+      .then((me) => {
+        const uid = me && me.content && me.content.userId;
+        if (!uid) throw new Error('no user');
+        return j('/api/listYearAndSemester').then((sem) => {
+          const all = (sem && sem.content) || [];
+          const cur = all.find((s) => s.ifCurrentSemester) || all[0];
+          if (!cur) throw new Error('no semester');
+          xq.uid = String(uid);
+          xq.semId = String(cur.id);
+        });
+      });
+  }
+
+  function xqCompFetch(cid) {
+    if (xq.comp[cid]) return;
+    xq.comp[cid] = { state: 'loading', cats: [] };
+    const j = (u) => fetch(u, { credentials: 'include' }).then((r) => r.json());
+    xqIds()
+      .then(() => {
+        const q = 'studentUserId=' + xq.uid + '&courseId=' + cid + '&semesterId=' + xq.semId;
+        return Promise.all([
+          j('/api/studentInfoAndCourseScore?' + q + '&ifStudentView=true'),
+          j('/api/listEvaluationScoreByStuId?' + q + '&status=1&ifStudentView=true'),
+        ]);
+      })
+      .then((res) => {
+        const info = res[0] && res[0].content ? res[0].content : null;
+        const comp = res[1] || null;
+        const cats = comp && Array.isArray(comp.content) ? comp.content : null;
+        xq.comp[cid] = {
+          state: cats && cats.length ? 'ok' : cats ? 'empty' : comp && comp.code ? 'empty' : 'err',
+          cats: cats || [],
+          // 只取总成绩这两项；接口里还带着姓名 / 学号 / 头像，不往外拿
+          level: info && info.courseScore ? String(info.courseScore) : '',
+          levelColor: info && info.scoreColor ? String(info.scoreColor) : '',
+        };
+      })
+      .catch(() => {
+        xq.comp[cid] = { state: 'err', cats: [] };
+      })
+      .then(() => {
+        xq.compVer++;
+        xq.sig = '';
+        schedule();
+      });
+  }
+
+  // 等级标签：颜色用平台自己给的 scoreColor
+  function xqLv(text, color) {
+    const el = xqEl('span', 'yts-xq-lv2', text);
+    if (color) el.style.setProperty('--yts-lv', color);
+    return el;
+  }
+
+  // 评价项得分：数值分写成「得分 / 满分」，只有等级的就显示等级
+  function xqItemScore(it) {
+    const got = xqNum(it.score);
+    const full = xqNum(it.totalScore);
+    if (got !== null && full !== null && full > 0) return { num: got + ' / ' + full };
+    if (got !== null) return { num: String(it.score) };
+    if (it.levelName) return { lv: String(it.levelName), color: it.scoreColor };
+    return {};
+  }
+
+  function xqCatEl(cat) {
+    const box = xqEl('details', 'yts-xq-cat');
+    box.open = true;
+    const items = cat.evaluationItemList || [];
+    const kids = cat.childrenList || [];
+    const sum = xqEl('summary', 'yts-xq-cat-head');
+    sum.appendChild(xqEl('span', 'yts-xq-cat-name', cat.categoryName || '未命名类别'));
+    const lv = cat.levelName || '';
+    if (lv) sum.appendChild(xqLv(String(lv), cat.scoreColor));
+    sum.appendChild(xqEl('span', 'yts-xq-cat-n', items.length ? items.length + ' 项' : '没有评价项'));
+    box.appendChild(sum);
+    if (items.length) {
+      const ul = xqEl('ul', 'yts-xq-items');
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const li = xqEl('li', 'yts-xq-item');
+        li.appendChild(xqEl('span', 'yts-xq-item-name', it.evaluationItemName || '—'));
+        const sc = xqItemScore(it);
+        if (sc.num) li.appendChild(xqEl('span', 'yts-xq-item-num', sc.num));
+        else if (sc.lv) li.appendChild(xqLv(sc.lv, sc.color));
+        else li.appendChild(xqEl('span', 'yts-xq-none', '未评分'));
+        // 评语按纯文本渲染（保留换行）；evidence 里是学生自己的附件，不往外拿
+        const fb = it.content ? String(it.content).trim() : '';
+        if (fb) {
+          const p = xqEl('p', 'yts-xq-item-fb', fb);
+          p.title = fb;
+          li.appendChild(p);
+        }
+        ul.appendChild(li);
+      }
+      box.appendChild(ul);
+    }
+    for (let i = 0; i < kids.length; i++) box.appendChild(xqCatEl(kids[i]));
+    return box;
+  }
+
+  function xqCompRow(cid) {
+    const tr = xqEl('tr', 'yts-xq-drow');
+    const td = xqEl('td');
+    td.colSpan = 4;
+    tr.appendChild(td);
+    const c = xq.comp[cid];
+    const box = xqEl('div', 'yts-xq-comp');
+    const head = xqEl('div', 'yts-xq-comp-head');
+    head.appendChild(xqEl('span', 'yts-xq-comp-title', '成绩组成'));
+    if (c && c.level) head.appendChild(xqLv(c.level, c.levelColor));
+    head.appendChild(xqEl('span', 'yts-xq-comp-note', '课程总成绩 · 点类别名可折叠'));
+    box.appendChild(head);
+    if (!c || c.state === 'loading') {
+      box.appendChild(xqEl('p', 'yts-xq-note', '正在读取这门课的成绩组成…'));
+    } else if (c.state === 'err') {
+      box.appendChild(xqEl('p', 'yts-xq-note', '读取失败：接口没返回数据。收起再点一次试试。'));
+    } else if (!c.cats.length) {
+      box.appendChild(xqEl('p', 'yts-xq-note', '这门课在成绩册里还没有组成明细。'));
+    } else {
+      const wrap = xqEl('div', 'yts-xq-cats');
+      for (let i = 0; i < c.cats.length; i++) wrap.appendChild(xqCatEl(c.cats[i]));
+      box.appendChild(wrap);
+    }
+    td.appendChild(box);
+    return tr;
+  }
+
   function xqPaint() {
     const p = xq.panel;
     if (!p) return;
@@ -2452,7 +2621,7 @@
     const table = xqEl('table', 'yts-xq-table');
     const thead = xqEl('thead');
     const hr = xqEl('tr');
-    ['课程', '我的成绩', '最高分', '平均分', '最低分', '中位数', '超越同龄人', '等级'].forEach((t) => {
+    ['课程', '我的成绩', '平均分', '中位数'].forEach((t) => {
       hr.appendChild(xqEl('th', '', t));
     });
     thead.appendChild(hr);
@@ -2462,11 +2631,18 @@
     for (const r of xq.rows) {
       const tr = xqEl('tr');
       const me = xqNum(r.radarMapScore);
-      const max = xqNum(r.maximumCourseScore);
       const avg = xqNum(r.courseAverage);
 
+      const cid = r.courseId === null || r.courseId === undefined ? '' : String(r.courseId);
       const tdName = xqEl('td');
-      tdName.appendChild(xqEl('span', 'yts-xq-name', r.courseName || '—'));
+      const nameBtn = xqEl('button', 'yts-xq-name-btn');
+      nameBtn.type = 'button';
+      nameBtn.dataset.act = 'comp';
+      nameBtn.dataset.cid = cid;
+      nameBtn.setAttribute('aria-expanded', xq.open[cid] ? 'true' : 'false');
+      nameBtn.appendChild(xqEl('span', 'yts-xq-caret', xq.open[cid] ? '▾' : '▸'));
+      nameBtn.appendChild(xqEl('span', 'yts-xq-name', r.courseName || '—'));
+      tdName.appendChild(nameBtn);
       if (r.difficultyFactor) tdName.appendChild(xqEl('span', 'yts-xq-diff', r.difficultyFactor));
       tr.appendChild(tdName);
 
@@ -2479,33 +2655,15 @@
           const d = me - avg;
           tdMe.appendChild(xqEl('span', 'yts-xq-delta ' + (d >= 0 ? 'yts-xq-up' : 'yts-xq-down'), (d >= 0 ? '+' : '') + d.toFixed(2)));
         }
-        // 只有真有分差的时候才叫「全班最高」：外部课全班一个分（最高 = 平均）时不算
-        if (max !== null && avg !== null && Math.abs(me - max) < 1e-9 && Math.abs(max - avg) > 1e-9) {
-          tdMe.appendChild(xqEl('span', 'yts-xq-tag', '全班最高'));
-        }
       }
       tr.appendChild(tdMe);
 
-      ['maximumCourseScore', 'courseAverage', 'minimumCourseScore', 'medianScore'].forEach((f) => {
+      ['courseAverage', 'medianScore'].forEach((f) => {
         tr.appendChild(xqEl('td', '', xqNum(r[f]) === null ? '—' : String(r[f])));
       });
 
-      const tdRank = xqEl('td');
-      const rank = xqNum(r.gradeRank);
-      if (rank === null) {
-        tdRank.appendChild(xqEl('span', 'yts-xq-none', '—'));
-      } else {
-        tdRank.appendChild(xqEl('span', 'yts-xq-rank', String(r.gradeRank)));
-        const bar = xqEl('i', 'yts-xq-bar');
-        const fill = xqEl('b');
-        fill.style.width = Math.max(0, Math.min(100, rank)) + '%';
-        bar.appendChild(fill);
-        tdRank.appendChild(bar);
-      }
-      tr.appendChild(tdRank);
-
-      tr.appendChild(xqEl('td', 'yts-xq-lv', r.courseScoreLevel || '—'));
       tbody.appendChild(tr);
+      if (cid && xq.open[cid]) tbody.appendChild(xqCompRow(cid));
     }
     table.appendChild(tbody);
     body.appendChild(table);
@@ -2544,6 +2702,16 @@
           t.textContent = xq.collapsed ? '展开' : '收起';
         } else if (act === 'copy') {
           xqCopy(t);
+        } else if (act === 'comp') {
+          const cid = t.dataset.cid;
+          if (!cid) return;
+          if (xq.open[cid]) delete xq.open[cid];
+          else {
+            xq.open[cid] = true;
+            xqCompFetch(cid);
+          }
+          xq.sig = '';
+          schedule();
         }
       });
       // 固定放在内容区最前面（雷达图之上）：打开页面第一眼就是具体数值，
@@ -2555,7 +2723,8 @@
       host.insertBefore(xq.panel, host.firstChild || null);
     }
     const sig = xq.rows
-      ? JSON.stringify(xq.rows.map((r) => [r.courseId, r.radarMapScore, r.maximumCourseScore, r.courseAverage, r.gradeRank]))
+      ? JSON.stringify(xq.rows.map((r) => [r.courseId, r.radarMapScore, r.courseAverage, r.medianScore])) +
+        '|' + Object.keys(xq.open).sort().join(',') + '|' + xq.compVer
       : 'loading';
     if (sig !== xq.sig) {
       xq.sig = sig;
@@ -2566,6 +2735,178 @@
       xqAsk();
     }
   }
+
+  /* ---------- 任务详情页：得分率（得分 / 满分）+ 进度条 ---------- */
+  // 平台详情页只画「4.5 / 5」这样一个数，得分率得自己心算。这里接住页面自己那次
+  // /api/student/getAchievementDetail 的响应（bridge.js 转发，不额外发请求）：
+  // 数值分（scoreType = 1）就在分数旁边补一个百分比 + 进度条；等级分没有数值，不动。
+  const scoreRate = { rate: null, sig: '', pub: '' };
+
+  function scoreRateOnData(payload) {
+    let c = null;
+    try {
+      const j = JSON.parse(payload && payload.body ? payload.body : '');
+      c = j && j.content;
+    } catch (e) {
+      c = null;
+    }
+    if (!c) return;
+    const ev = c.evaluationItemResultResponse || {};
+    const it = (ev.itemResultResponses || [])[0] || null;
+    let rate = null;
+    if (it && Number(it.scoreType) === 1) {
+      const got = parseFloat(it.score);
+      const full = parseFloat(ev.totalScore);
+      if (Number.isFinite(got) && Number.isFinite(full) && full > 0) rate = got / full;
+    }
+    scoreRate.rate = rate;
+    scoreRate.sig = '';
+    schedule();
+  }
+
+  function scoreRateRemove() {
+    const els = doc.querySelectorAll('.yts-score-rate');
+    for (let i = 0; i < els.length; i++) els[i].remove();
+    scoreRate.sig = '';
+  }
+
+  function scoreRateEnsure() {
+    if (!state.enabled || routeOf() !== 'detail' || !doc.body) {
+      scoreRateRemove();
+      return;
+    }
+    // 详情页之间客户端跳转时，旧任务的得分率不能先顶上去
+    const m = /\/classroom\/student\/tasks\/(\d+)/.exec(location.pathname || '');
+    const pub = m ? m[1] : '';
+    if (pub && scoreRate.pub && pub !== scoreRate.pub) scoreRate.rate = null;
+    if (pub) scoreRate.pub = pub;
+
+    const head = doc.querySelector('.student-task-feedback__evaluation-heading');
+    const strong = head ? head.querySelector('.student-task-feedback__score') : null;
+    if (!head || !strong || scoreRate.rate === null) {
+      scoreRateRemove();
+      return;
+    }
+    const pct = Math.round(scoreRate.rate * 1000) / 10; // 保留一位小数
+    const sig = (strong.textContent || '').trim() + '|' + pct;
+    const cur = head.querySelector('.yts-score-rate');
+    if (cur && scoreRate.sig === sig) return;
+    if (cur) cur.remove();
+    const box = doc.createElement('span');
+    box.className = 'yts-score-rate';
+    const num = doc.createElement('b');
+    num.textContent = (Math.abs(pct - Math.round(pct)) < 0.05 ? String(Math.round(pct)) : pct.toFixed(1)) + '%';
+    const bar = doc.createElement('i');
+    bar.className = 'yts-score-bar';
+    const fill = doc.createElement('em');
+    fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    bar.appendChild(fill);
+    box.appendChild(num);
+    box.appendChild(bar);
+    strong.insertAdjacentElement('afterend', box);
+    scoreRate.sig = sig;
+  }
+
+  /* ---------- 任务详情页：把正文里的链接认出来（蓝色 + 左侧 icon + 新开标签页） ---------- */
+  // 平台正文里的 <a> 没有 target，颜色和正文一样、也没有下划线，点一下就把详情页整个跳走；
+  // 直接粘进来的裸链接更只是一段普通文字。这里统一打上 data-yts-link：颜色和左侧 icon 交给
+  // CSS，target="_blank" 交给脚本。平台要是在祖先上挂了委托点击，捕获阶段先拦掉，让浏览器按
+  // target 原生新开标签页（不 preventDefault，中键 / Ctrl+点击 / 右键菜单都还是原生行为）。
+  const LINK_SCOPE = '.student-task-rich-text';
+  // 中英文标点、括号、引号都不算地址的一部分：否则「www.x.com，结束」会把整句吞进链接
+  const BARE_URL = /(?:https?:\/\/|www\.)[^\s<>"'“”‘’\`«»()（）[\]【】{}，。、；：！？「」『』《》〈〉…—～]+/i;
+  const BARE_URL_G = /(?:https?:\/\/|www\.)[^\s<>"'“”‘’\`«»()（）[\]【】{}，。、；：！？「」『』《》〈〉…—～]+/gi;
+  const URL_TAIL = /[.,;:!?、。，；：！？)>»"']+$/;
+
+  // 只认真正的地址：方案后面什么都没有的不算（模板里的 https://<用户名>.github.io 之类）
+  function linkHref(kept) {
+    const m = /^(?:https?:\/\/|www\.)(.+)$/i.exec(kept);
+    if (!m || !m[1] || /^[./?#&=-]+$/.test(m[1])) return '';
+    return /^www\./i.test(kept) ? 'https://' + kept : kept;
+  }
+
+  function linkMark(a, made) {
+    if (a.dataset.ytsLink) return;
+    const href = a.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#' || /^\s*javascript:/i.test(href)) return;
+    a.dataset.ytsLink = made ? 'bare' : '1';
+    if (a.getAttribute('target') !== '_blank') a.setAttribute('target', '_blank');
+    if (a.getAttribute('rel') !== 'noopener noreferrer') a.setAttribute('rel', 'noopener noreferrer');
+  }
+
+  function linkBare(root) {
+    const walk = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => {
+        const v = n.nodeValue;
+        if (!v || !BARE_URL.test(v)) return NodeFilter.FILTER_REJECT;
+        const p = n.parentElement;
+        // 已经在链接里、或落在代码块里的文字不动
+        if (!p || p.closest('a,code,pre,script,style')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const nodes = [];
+    let n;
+    while ((n = walk.nextNode())) nodes.push(n);
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const v = node.nodeValue;
+      const re = new RegExp(BARE_URL_G.source, 'gi');
+      let last = 0;
+      let frag = null;
+      let m;
+      while ((m = re.exec(v))) {
+        // 句末的标点不算链接的一部分，留回正文
+        const kept = m[0].replace(URL_TAIL, '');
+        const href = linkHref(kept);
+        if (!href) continue;
+        if (!frag) frag = doc.createDocumentFragment();
+        if (m.index > last) frag.appendChild(doc.createTextNode(v.slice(last, m.index)));
+        const a = doc.createElement('a');
+        a.setAttribute('href', href);
+        a.textContent = kept;
+        linkMark(a, true);
+        frag.appendChild(a);
+        last = m.index + kept.length;
+      }
+      if (!frag || !node.parentNode) continue;
+      if (last < v.length) frag.appendChild(doc.createTextNode(v.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+
+  function linkifyDetail() {
+    if (!state.enabled || routeOf() !== 'detail' || !doc.body) {
+      linkifyRemove();
+      return;
+    }
+    const roots = doc.querySelectorAll(LINK_SCOPE);
+    for (let i = 0; i < roots.length; i++) {
+      const list = roots[i].querySelectorAll('a[href]');
+      for (let k = 0; k < list.length; k++) linkMark(list[k], false);
+      linkBare(roots[i]);
+    }
+  }
+
+  // 关掉插件：把标过的链接还原（自己包出来的裸链接拆回纯文本）
+  function linkifyRemove() {
+    const list = doc.querySelectorAll(LINK_SCOPE + ' a[data-yts-link]');
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      const made = a.dataset.ytsLink === 'bare';
+      delete a.dataset.ytsLink;
+      if (a.getAttribute('target') === '_blank') a.removeAttribute('target');
+      if (a.getAttribute('rel') === 'noopener noreferrer') a.removeAttribute('rel');
+      if (made && a.parentNode) a.parentNode.replaceChild(doc.createTextNode(a.textContent || ''), a);
+    }
+  }
+
+  doc.addEventListener('click', (e) => {
+    if (e.button !== 0 || !e.target || !e.target.closest) return;
+    const a = e.target.closest('a[data-yts-link]');
+    if (!a || !a.closest(LINK_SCOPE) || !a.getAttribute('href')) return;
+    e.stopPropagation();
+  }, true);
 
   /* ---------- 通知徽标：已读后立刻把未读数对上 ---------- */
   // 左下角通知按钮上的徽标读的是 dva store 里的 user.unreadTotal，而它只在外层布局挂载时
@@ -3544,24 +3885,25 @@
   }
 
   // 上传面板被平台关掉了：重新点开「添加附件」，等新的 input 出来
-  async function uploadReopen() {
+  async function uploadReopen(sel) {
     const add = doc.querySelector('button.student-achievement-file--add');
     if (!add) return null;
     try { add.click(); } catch (e) { return null; }
     for (let i = 0; i < 40; i++) {
-      const inp = doc.querySelector(UPLOAD_INPUT);
+      const inp = doc.querySelector(sel || UPLOAD_INPUT);
       if (inp) return inp;
       await uploadWait(100);
     }
     return null;
   }
 
-  async function uploadBatch(files) {
-    let inp = doc.querySelector(UPLOAD_INPUT);
+  async function uploadBatch(files, sel) {
+    const q = sel || UPLOAD_INPUT;
+    let inp = doc.querySelector(q);
     let done = 0;
     for (let i = 0; i < files.length; i++) {
       if (!inp || !inp.isConnected) {
-        inp = await uploadReopen();
+        inp = await uploadReopen(q);
         if (!inp) break;
       }
       const dt = new DataTransfer();
@@ -3609,6 +3951,255 @@
     e.stopPropagation();
     e.preventDefault();
     uploadEnqueue(files);
+  }, true);
+
+  /* =====================================================================
+   * 任务详情页：两个开关
+   * ---------------------------------------------------------------------
+   * 1) 「所有任务都可标记为已交」（state.markAll）
+   *    平台只在「未交 + 不要求附件」时给「Mark as Submitted」按钮；要求附件的任务
+   *    直接进上传面板，按钮根本不存在（taskRubric.js 里写死 needEnclosure ? null）。
+   *    这里补一个自己的按钮，走平台同一个接口 /api/users/taskPublish/status（status=4），
+   *    成功后清掉草稿再刷新页面。学生端没有撤回接口，所以这是单向的。
+   * 2) 剪贴板粘贴文件（state.pasteSubmit 决定传完是否直接提交）
+   *    把剪贴板里的文件喂给平台自己的上传 input（一次一个，沿用上面那条多选通道），
+   *    传完点平台自己的提交按钮 —— 提交逻辑还是平台的，不自己拼提交接口。
+   * ===================================================================== */
+  const PASTE_INPUT = '.student-achievement__upload-types label[data-kind="file"] input[type="file"]';
+  const mark = { info: null, uid: '', busy: false };
+  const paste = { busy: false };
+
+  function markOnData(payload) {
+    let c = null;
+    try {
+      const j = JSON.parse(payload && payload.body ? payload.body : '');
+      c = j && j.content;
+    } catch (e) {
+      c = null;
+    }
+    if (!c) return;
+    mark.info = {
+      pub: c.taskPublishId,
+      taskId: c.taskId,
+      dist: c.distributionType,
+      status: c.achievementStatus,
+      relId: c.taskUserRelationId,
+    };
+    schedule();
+  }
+
+  // 平台自己的「Mark as Submitted」在不在
+  function platformMarkBtn() {
+    const list = doc.querySelectorAll('.student-achievement__upload-entry button');
+    for (let i = 0; i < list.length; i++) {
+      const t = (list[i].textContent || '').trim();
+      if (/mark as submitted|标记为已交|标记已交/i.test(t)) return list[i];
+    }
+    return null;
+  }
+
+  function markRemove() {
+    const els = doc.querySelectorAll('.yts-mark-bar');
+    for (let i = 0; i < els.length; i++) els[i].remove();
+  }
+
+  function markEnsure() {
+    if (!state.enabled || !state.markAll || routeOf() !== 'detail' || !doc.body) {
+      markRemove();
+      return;
+    }
+    const info = mark.info;
+    const m = /\/classroom\/student\/tasks\/(\d+)/.exec(location.pathname || '');
+    const pub = m ? m[1] : '';
+    // 只管「还没交」的任务；平台自己已经给了按钮的不重复加；换了任务（客户端跳转）先撤掉
+    if (!info || !info.taskId || (pub && String(info.pub) !== pub) || Number(info.status) !== 1 || platformMarkBtn()) {
+      markRemove();
+      return;
+    }
+    const host = doc.querySelector('.student-achievement__scroll-content') || doc.querySelector('.student-achievement');
+    const anchor = doc.querySelector('.student-achievement__result');
+    if (!host || !anchor) {
+      markRemove();
+      return;
+    }
+    let bar = doc.querySelector('.yts-mark-bar');
+    if (!bar) {
+      bar = doc.createElement('div');
+      bar.className = 'yts-mark-bar';
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'yts-mark-btn';
+      btn.textContent = '标记为已交';
+      btn.addEventListener('click', () => { markRun(btn); });
+      bar.appendChild(btn);
+      const tip = doc.createElement('span');
+      tip.className = 'yts-mark-tip';
+      tip.textContent = '插件加的按钮 · 标记之后学生端撤不回来';
+      bar.appendChild(tip);
+    }
+    if (bar.parentNode !== host || bar.previousElementSibling !== anchor) {
+      host.insertBefore(bar, anchor.nextSibling);
+    }
+  }
+
+  function markUid() {
+    if (mark.uid) return Promise.resolve(mark.uid);
+    return fetch('/api/currentUser', { credentials: 'include' })
+      .then((r) => r.json())
+      .then((j) => {
+        const uid = j && j.content && j.content.userId;
+        if (!uid) throw new Error('没读到当前账号');
+        mark.uid = uid;
+        return uid;
+      });
+  }
+
+  function markRun(btn) {
+    const info = mark.info;
+    if (mark.busy) return;
+    if (!info || !info.taskId) {
+      uploadNote('没读到任务信息，刷新页面再试一次。');
+      return;
+    }
+    mark.busy = true;
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '正在标记…';
+    const post = (url, body) =>
+      fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then((r) => r.json());
+    markUid()
+      .then((uid) => {
+        if (Number(info.dist) !== 2) return { teamIds: null, userIds: [uid] };
+        return fetch('/api/task/studentGrouping?taskPublishId=' + info.pub, { credentials: 'include' })
+          .then((r) => r.json())
+          .then((g) => {
+            const tid = g && g.content && g.content.teamId;
+            if (!tid) throw new Error('这是分组任务，你还没被分到组');
+            return { teamIds: [tid], userIds: null };
+          });
+      })
+      .then((who) =>
+        post('/api/users/taskPublish/status', {
+          status: 4,
+          taskId: info.taskId,
+          teamIds: who.teamIds,
+          userIds: who.userIds,
+        })
+      )
+      .then((j) => {
+        const ok = j && (j.status === true || Number(j.code) === 0);
+        if (!ok) throw new Error((j && j.message) || '接口没有接受这次标记');
+        if (!info.relId) return null;
+        return post('/api/student/clearAchievementDrafts', { taskUserRelationId: info.relId }).catch(() => null);
+      })
+      .then(() => {
+        uploadNote('已标记为已交，正在刷新页面…');
+        setTimeout(() => {
+          try { location.reload(); } catch (e) { /* 忽略 */ }
+        }, 800);
+      })
+      .catch((e) => {
+        mark.busy = false;
+        btn.disabled = false;
+        btn.textContent = old;
+        uploadNote('标记失败：' + (e && e.message ? e.message : '未知错误'));
+      });
+  }
+
+  /* ---------- 剪贴板粘贴文件 ---------- */
+  function pasteFiles(dt) {
+    let list = [];
+    try { list = Array.from(dt.files || []); } catch (e) { list = []; }
+    if (!list.length) {
+      try {
+        const items = Array.from(dt.items || []);
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].kind !== 'file') continue;
+          const f = items[i].getAsFile();
+          if (f) list.push(f);
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+    return list;
+  }
+
+  // 上传面板没开就先点开：未交任务是「Upload Work」，已经传过文件的任务是「Add More」
+  async function pasteOpen() {
+    let inp = doc.querySelector(PASTE_INPUT);
+    if (inp) return inp;
+    const entry = doc.querySelector('.student-achievement__upload-entry button');
+    const add = doc.querySelector('button.student-achievement-file--add');
+    const btn = entry || add;
+    if (!btn) return null;
+    try { btn.click(); } catch (e) { return null; }
+    for (let i = 0; i < 60; i++) {
+      inp = doc.querySelector(PASTE_INPUT);
+      if (inp) return inp;
+      await uploadWait(100);
+    }
+    return null;
+  }
+
+  // 传完点平台自己的提交按钮（editing + 文件视图里那个 primary 按钮）
+  async function pasteSubmit() {
+    for (let i = 0; i < 100; i++) {
+      const box = doc.querySelector('.student-achievement__result--editing .student-achievement__edit-actions');
+      const btn = box ? box.querySelector('button.ant-btn-primary') : null;
+      if (btn && !btn.disabled) {
+        try { btn.click(); } catch (e) { /* 忽略 */ }
+        uploadNote('已粘贴并提交。');
+        return true;
+      }
+      await uploadWait(100);
+    }
+    uploadNote('文件已经传好，但没等到提交按钮，请自己点一下提交。');
+    return false;
+  }
+
+  async function pasteRun(files) {
+    if (paste.busy || UPLOAD.running || UPLOAD.queue.length) {
+      uploadNote('还有文件在传，等它传完再粘贴。');
+      return;
+    }
+    paste.busy = true;
+    try {
+      const inp = await pasteOpen();
+      if (!inp) {
+        uploadNote('这个任务现在不能传附件（已交、已归档或不可编辑）。');
+        return;
+      }
+      const n = await uploadBatch(files, PASTE_INPUT);
+      if (n < files.length) {
+        uploadNote('还有 ' + (files.length - n) + ' 个文件没传上去，请再粘贴一次。');
+        return;
+      }
+      if (!state.pasteSubmit) {
+        uploadNote('已上传 ' + n + ' 个文件，点提交按钮完成提交。');
+        return;
+      }
+      await pasteSubmit();
+    } finally {
+      paste.busy = false;
+    }
+  }
+
+  doc.addEventListener('paste', (e) => {
+    if (!state.enabled || routeOf() !== 'detail') return;
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const files = pasteFiles(dt);
+    if (!files.length) return;
+    // 输入框里的粘贴照常走（评论框、在线文档编辑器）
+    const t = e.target;
+    if (t && t.closest && t.closest('input,textarea,[contenteditable="true"],[contenteditable=""]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pasteRun(files);
   }, true);
 
   /* =====================================================================
@@ -4467,6 +5058,9 @@
       teardown();
       pageCancel();
       xqRemove();
+      scoreRateRemove();
+      linkifyRemove();
+      markRemove();
       removePopoverRow();
       noticeTeardown();
       return;
@@ -4500,6 +5094,9 @@
         // 详情页是独立文档，没有外壳的内容区：首屏挂上的 pending 没人来收，这里收掉
         pageCancel();
         markAccents(doc.querySelector('.student-task-rich-text'));
+        scoreRateEnsure();
+        linkifyDetail();
+        markEnsure();
       }
       else if (route === 'insights') markAccents(doc.querySelector('[class*="detail_content-"]'));
       else if (route === 'schoolcal') { markCalEvents(); schedEnsure(); schedSwitchEnsure(); }

@@ -150,6 +150,20 @@
     } catch (e) { /* 忽略 */ }
   }
 
+  // 任务详情页的成绩数据（得分 / 满分 / 等级 / 评语 / 分指标）：同样原样转给内容脚本，
+  // 不额外发请求。fileList 和 comment 是它的子路径，这边用不上。
+  const HIT_ACH = '/api/student/getAchievementDetail';
+
+  function hitAch(u) {
+    return typeof u === 'string' && u.indexOf(HIT_ACH) > -1 && u.indexOf('fileList') < 0 && u.indexOf('comment') < 0;
+  }
+
+  function postAch(url, body) {
+    try {
+      window.postMessage({ yts: TAG, dir: 'p2c', name: 'achievement', payload: { url: String(url), body: body } }, '*');
+    } catch (e) { /* 忽略 */ }
+  }
+
   function postRead(url) {
     try {
       window.postMessage({ yts: TAG, dir: 'p2c', name: 'notice-read', payload: { url: String(url) } }, '*');
@@ -172,6 +186,16 @@
             (res) => {
               try {
                 res.clone().text().then((t) => { post(url, t); }, () => {});
+              } catch (e) { /* 忽略 */ }
+            },
+            () => {}
+          );
+        }
+        if (hitAch(url) && p && typeof p.then === 'function') {
+          p.then(
+            (res) => {
+              try {
+                res.clone().text().then((t) => { postAch(url, t); }, () => {});
               } catch (e) { /* 忽略 */ }
             },
             () => {}
@@ -204,6 +228,14 @@
             let t = '';
             try { t = xhr.responseText; } catch (e) { t = ''; }
             if (t) post(xhr.__ytsUrl, t);
+          });
+        }
+        if (hitAch(this.__ytsUrl)) {
+          const xhr = this;
+          xhr.addEventListener('load', () => {
+            let t = '';
+            try { t = xhr.responseText; } catch (e) { t = ''; }
+            if (t) postAch(xhr.__ytsUrl, t);
           });
         }
         if (isRead(this.__ytsUrl)) {

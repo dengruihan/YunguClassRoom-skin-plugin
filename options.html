@@ -140,6 +140,22 @@
   </section>
 
   <section class="card">
+    <div class="card-head"><h2>任务提交</h2></div>
+    <div class="rows">
+      <label class="row" for="markAll">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></span>
+        <span class="main"><b>所有任务都可标记为已交</b><small>要求附件的任务平台不给「标记为已交」按钮，打开后由插件补一个；标记之后学生端撤不回来</small></span>
+        <input type="checkbox" class="switch" id="markAll">
+      </label>
+      <label class="row" for="pasteSubmit">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/></svg></span>
+        <span class="main"><b>粘贴文件后直接提交</b><small>在任务详情页粘贴剪贴板里的文件：默认只上传附件、提交由你点；打开后传完直接提交</small></span>
+        <input type="checkbox" class="switch" id="pasteSubmit">
+      </label>
+    </div>
+  </section>
+
+  <section class="card">
     <div class="card-head"><h2>关于</h2></div>
     <div class="about">
       <p>这个插件只在你自己的浏览器里改云谷课堂的排版和配色：不发额外请求、不上传任何数据。账号相关的操作（头像、密码、语言、登出）都直接调用云谷课堂自己的页面和接口。</p>

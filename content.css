@@ -2095,6 +2095,38 @@ html.yts-top.yts-on.yts-route-detail .student-task-publisher {
   font-size: 12px !important;
 }
 
+/* 得分率：平台只给「4.5 / 5」，这里补百分比 + 进度条（只有数值分才有） */
+html.yts-top.yts-on.yts-route-detail .yts-score-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 12px;
+  vertical-align: middle;
+}
+
+html.yts-top.yts-on.yts-route-detail .yts-score-rate b {
+  color: var(--yts-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-top.yts-on.yts-route-detail .yts-score-bar {
+  display: inline-block;
+  width: 72px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--yts-border);
+  overflow: hidden;
+}
+
+html.yts-top.yts-on.yts-route-detail .yts-score-bar em {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--yts-accent);
+}
+
 /* 正文：老师从 Word 粘过来的内联样式，全部拉回 Notion 排版。
    颜色统一成正文色，红色强调由 JS 打的 data-yts-accent 保留。 */
 html.yts-top.yts-on.yts-route-detail .student-task-rich-text,
@@ -2113,6 +2145,36 @@ html.yts-top.yts-on.yts-route-detail .student-task-rich-text [data-yts-accent="a
 
 html.yts-top.yts-on.yts-route-detail .student-task-rich-text [data-yts-accent="green"] {
   color: var(--yts-green) !important;
+}
+
+/* 正文里的链接：平台给的 <a> 和正文同色、没有下划线，点一下还把详情页整个跳走；直接粘进来的
+   裸链接更只是一段普通文字。JS 打上 data-yts-link 后，这里统一蓝色 + 左侧链接 icon。 */
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text a[data-yts-link],
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text a[data-yts-link] * {
+  color: var(--yts-accent) !important;
+  cursor: pointer !important;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text a[data-yts-link] {
+  text-decoration: none !important;
+  overflow-wrap: anywhere;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text a[data-yts-link]:hover {
+  text-decoration: underline !important;
+  text-underline-offset: 2px;
+}
+
+html.yts-top.yts-on.yts-route-detail .student-task-rich-text a[data-yts-link]::before {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 html.yts-top.yts-on.yts-route-detail .student-task-rich-text p,
@@ -2357,6 +2419,47 @@ html.yts-on .yts-upload-note {
 html.yts-on .yts-upload-note.is-on {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* 「所有任务都可标记为已交」：插件补的按钮，跟平台自己那两个按钮同一行高 */
+html.yts-on .yts-mark-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 2px;
+}
+
+html.yts-on .yts-mark-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--yts-border-strong);
+  border-radius: 6px;
+  background: var(--yts-surface);
+  color: var(--yts-text);
+  font-size: 14px;
+  line-height: 30px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+html.yts-on .yts-mark-btn:hover:not(:disabled) {
+  border-color: var(--yts-accent);
+  background: var(--yts-accent-soft);
+  color: var(--yts-accent);
+}
+
+html.yts-on .yts-mark-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+html.yts-on .yts-mark-tip {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--yts-text-3);
 }
 
 html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__tools .ant-btn-primary {

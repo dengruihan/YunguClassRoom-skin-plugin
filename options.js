@@ -24,6 +24,8 @@
     splashEvery: 'always',
     insights: false,
     motion: 'full',
+    markAll: false,
+    pasteSubmit: false,
   };
   const SPLASH_EVERY = ['always', 'daily', 'session'];
   const MOTIONS = ['full', 'lite', 'off'];
@@ -66,6 +68,8 @@
     if (!SPLASH_EVERY.includes(out.splashEvery)) out.splashEvery = 'always';
     out.insights = out.insights === true;
     if (!MOTIONS.includes(out.motion)) out.motion = 'full';
+    out.markAll = out.markAll === true;
+    if (typeof out.pasteSubmit !== 'boolean') out.pasteSubmit = false;
     return out;
   }
 
@@ -92,6 +96,8 @@
     $('enabled').checked = !!settings.enabled;
     $('splash').checked = settings.splash !== false;
     $('insights').checked = settings.insights === true;
+    $('markAll').checked = settings.markAll === true;
+    $('pasteSubmit').checked = settings.pasteSubmit === true;
     segSet('splashEverySeg', settings.splashEvery || 'always');
     segSet('themeSeg', settings.theme);
     segSet('sortSeg', settings.sort);
@@ -418,6 +424,16 @@
 
   $('insights').addEventListener('change', () => {
     settings.insights = $('insights').checked;
+    save();
+  });
+
+  $('markAll').addEventListener('change', () => {
+    settings.markAll = $('markAll').checked;
+    save();
+  });
+
+  $('pasteSubmit').addEventListener('change', () => {
+    settings.pasteSubmit = $('pasteSubmit').checked;
     save();
   });
 
