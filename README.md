@@ -4,7 +4,7 @@
 
 > A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — Notion-style cards, countdowns, system-following dark mode, task sorting, and a unified settings page. Everything runs locally; nothing is uploaded.
 
-**当前版本：v2.2.3** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
+**当前版本：v2.2.4** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
 
 ---
 
@@ -27,6 +27,7 @@
 - **任务统计页默认不显示**：菜单入口隐藏、直接访问会跳回任务列表；设置里可以重新打开
 - **启动动画**：打开云谷课堂时播放学校 logo 动画，可设「每次打开 / 每天一次 / 每次会话」，点一下或按 `Esc` 跳过
 - **已交任务排序**：任务列表「已交 / 已归档」页签可按提交时间 / 截止时间 / 发布时间排序，方向可选「最新在前 / 最早在前」
+- **附件全屏预览铺满**：任务详情里点附件的「全屏预览」会真正铺满整个窗口（之前只盖住左半边）；全屏标题条在深色下也看得清文件名和下载 / 退出图标
 
 ### 动效
 - **侧栏凹槽 + 玻璃滑块**：主导航、工具区、二级栏都是新拟物凹槽，选中项上压一块染了当前板块颜色的玻璃片，换板块时滑过去

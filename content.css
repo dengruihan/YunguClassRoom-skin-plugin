@@ -2196,6 +2196,37 @@ html.yts-top.yts-on.yts-route-detail .student-task-attachment__heading h3 {
   font-weight: 500 !important;
 }
 
+/* 附件「全屏预览」：平台把面板切成 position: fixed; inset: 0，铺满整个视口。只要它的
+   祖先上留着 transform / filter / contain 之类会创建包含块的属性，fixed 就以那个祖先
+   为参照，结果只盖住左栏那一半。全屏期间把这些属性在祖先链上全部清掉（入场动画那
+   0.5 秒里点全屏、或者平台以后自己加 transform，都照样能铺满）。 */
+html.yts-on.yts-route-detail:has(.student-task-attachment.is-fullscreen) .student-task-description,
+html.yts-on.yts-route-detail:has(.student-task-attachment.is-fullscreen) .student-task-content,
+html.yts-on.yts-route-detail:has(.student-task-attachment.is-fullscreen) .student-task-attachments,
+html.yts-on.yts-route-detail:has(.student-task-attachment.is-fullscreen) .student-task-attachments > div {
+  transform: none !important;
+  animation: none !important;
+  filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+  will-change: auto !important;
+}
+
+/* 全屏态是贴边的整屏层，不要卡片那套 1px 边框 / 8px 圆角（平台自己也是 0） */
+html.yts-top.yts-on.yts-route-detail .student-task-attachment.is-fullscreen {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 全屏态平台会给标题条单独套一层白底，深色主题下就成了白底浅字 —— 文件名、下载和
+   退出图标全看不见。让它跟面板同色。 */
+html.yts-top.yts-on.yts-route-detail .student-task-attachment.is-fullscreen > header {
+  background: var(--yts-surface) !important;
+}
+
 /* 右侧：提交与评价 */
 html.yts-top.yts-on.yts-route-detail .student-task-tabs {
   border-bottom: 1px solid var(--yts-border) !important;
@@ -2610,20 +2641,25 @@ html.yts-frame.yts-on.yts-route-task .yts-tick {
  * 任务详情页入场：整页淡入，标题栏和两栏内容依次升起
  * ===================================================================== */
 
+/* 填充模式必须是 backwards，不能是 both：动画播完后，both 会把终态一直留在元素上，
+   Chrome 把终态的 transform: none 落成单位矩阵 matrix(1, 0, 0, 1, 0, 0)。只要不是
+   none，它就成了 position: fixed 后代的包含块 —— 附件的「全屏预览」因此只铺满左栏，
+   右栏的 class-mode 浮层也被带偏。backwards 只在延迟期套 from 关键帧，播完就还给
+   元素自己的样式，观感完全一样。 */
 html.yts-on.yts-route-detail body {
-  animation: yts-fade 240ms ease both;
+  animation: yts-fade 240ms ease backwards;
 }
 
 html.yts-on.yts-route-detail .student-task-header {
-  animation: yts-rise 340ms var(--yts-ease-out) both;
+  animation: yts-rise 340ms var(--yts-ease-out) backwards;
 }
 
 html.yts-on.yts-route-detail .student-task-description {
-  animation: yts-rise 440ms var(--yts-ease-out) 70ms both;
+  animation: yts-rise 440ms var(--yts-ease-out) 70ms backwards;
 }
 
 html.yts-on.yts-route-detail .student-task-results {
-  animation: yts-rise 440ms var(--yts-ease-out) 150ms both;
+  animation: yts-rise 440ms var(--yts-ease-out) 150ms backwards;
 }
 
 /* =====================================================================
