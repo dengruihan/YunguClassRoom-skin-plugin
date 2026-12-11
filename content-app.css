@@ -1292,11 +1292,24 @@ html.yts-on.yts-route-schoolcal .ant-layout-content {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 外层白卡：不铺底色，让色雾透出来 */
+/* 外层白卡：不铺底色，让色雾透出来。
+   平台在这层和它里面那层各留了 14px 内边距，日历左右两边因此各空出 28px 的死区；
+   全部去掉之后网格直接铺满内容区。 */
 html.yts-on.yts-route-schoolcal [class*="borderBox___"]:has([class*="calendarScrollContainer___"]) {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
+  padding: 0 !important;
+}
+
+html.yts-on.yts-route-schoolcal [class*="borderBox___"]:has([class*="calendarScrollContainer___"]) > div {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* 工具条那一行：外层死区去掉之后，按钮别贴着内容区的边 */
+html.yts-on.yts-route-schoolcal [class*="rightContent___"] > div:first-child {
+  padding: 10px 12px !important;
 }
 
 /* 网格本体：只换底色，background-image 是水印，不能动 */
@@ -1415,19 +1428,16 @@ html.yts-on.yts-route-schoolcal [class*="personalCalendar___"] {
 }
 
 /* ---------- 工具条（网格之外） ---------- */
-html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"],
-html.yts-on.yts-route-schoolcal [class*="importStyle___"],
-html.yts-on.yts-route-schoolcal [class*="tabbleCheck___"] {
+html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"] {
   background: var(--yts-surface) !important;
   border-color: var(--yts-border) !important;
   box-shadow: none !important;
   color: var(--yts-text-2) !important;
-}
-
-html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"],
-html.yts-on.yts-route-schoolcal [class*="viewToggleItem___"] {
-  border-radius: 0 !important;
-  -webkit-mask-box-image: var(--yts-m6) var(--yts-s6) fill / calc(var(--yts-s6) * 1px) / 0 stretch;
+  /* 原来是 6px 的连续曲率遮罩：32px 高的按钮上圆角只有 4px 出头，看着还是方的。
+     改成实打实的 10px，跟「导出」保持同一档。 */
+  border-radius: 10px !important;
+  -webkit-mask-box-image: none;
+  mask-box-image: none;
   transition: background 0.18s ease, color 0.18s ease;
 }
 
@@ -1436,12 +1446,55 @@ html.yts-on.yts-route-schoolcal [class*="weekChangeBtn___"]:hover {
   color: var(--yts-text) !important;
 }
 
-html.yts-on.yts-route-schoolcal [class*="viewToggleItem___"] {
-  color: var(--yts-text-3) !important;
+/* 「下一周」右边那个视图切换按钮已经没用了，整块去掉（content.js 仍然会点它来锁定日历视图） */
+html.yts-on.yts-route-schoolcal [class*="tabbleCheck___"] {
+  display: none !important;
 }
 
-html.yts-on.yts-route-schoolcal [class*="viewToggleItem___"][class*="cur___"] {
+/* ---------- 视图切换：我的日程 / 校历 ----------
+ * 平台原来把这两个入口放在顶层的二级导航栏上，插件把那条栏整条收掉，
+ * 改成在 iframe 里自己画一组按钮（content.js: schedSwitchEnsure）：
+ *   周视图  → 工具条左侧那个空槽 leftContent___
+ *   校历视图 → 页头左侧 titleLeftBox___
+ * 样式跟「上一周 / 下一周 / 导出」同一套：白底 + 1px 细边 + 10px 圆角。 */
+html.yts-on.yts-route-schoolcal .yts-sched-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  flex: none;
+}
+
+html.yts-on.yts-route-schoolcal .yts-sched-switch__btn {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  background: var(--yts-surface) !important;
+  border: 1px solid var(--yts-border) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  color: var(--yts-text-2) !important;
+  font-family: var(--yts-font);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+html.yts-on.yts-route-schoolcal .yts-sched-switch__btn:hover {
+  background: var(--yts-hover) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-on.yts-route-schoolcal .yts-sched-switch__btn.is-active {
   background: var(--yts-accent-soft) !important;
+  border-color: transparent !important;
   color: var(--yts-accent) !important;
 }
 
@@ -2037,6 +2090,45 @@ html.yts-on.yts-route-caltop [class*="index_iframeMain-"] {
   background: var(--yts-bg) !important;
 }
 
+/* 「我的日程 / 校历」这两个入口挪进 iframe 的工具条了（content.js: schedSwitchEnsure），
+   顶层这条二级导航栏整条收掉，iframe 跟着顶到最上面。
+   写法跟任务页一致：高度收成 0 而不是 display:none，进场动画不会跳。 */
+html.yts-top.yts-on.yts-route-caltop [class*="PcParentStudentLayout_secondaryBar-"] {
+  height: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-bottom-width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 壳层给 iframe 的 12px / 14px 内边距也是死区：去掉之后日历左右直接贴到内容区边缘。 */
+html.yts-on.yts-route-caltop [class*="index_iframeMain-"] {
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 高度链补成确定值。
+   平台把 iframe 的高度按「视口高 − 50px 的二级导航栏」算死（900 → 850），那条栏被插件收掉之后
+   内容区其实是整屏高，iframe 底部就空出 50px。这里从 main.ant-layout-content（flex 项，高度确定）
+   往下每一层都写成 100%，百分比才能一路解析下来；只给 iframe 写 100% 会塌回默认的 150px。
+   两个视图的壳层不一样：我的日程是 main > index_manageMain- > index_iframeMain-，
+   校历是 main > 无类名 div > index_iframeMain-，所以再用 :has() 把 iframeMain 的直接父级兜住。 */
+html.yts-on.yts-route-caltop [class*="index_manageMain-"],
+html.yts-on.yts-route-caltop [class*="index_iframeMain-"],
+html.yts-on.yts-route-caltop main.ant-layout-content div:has(> [class*="index_iframeMain-"]) {
+  height: 100% !important;
+}
+
+/* iframe 原来是 display:inline（平台行内写的），在 21px 行高的父层里会撑出一条比自身高 5.5px 的
+   行框，父层 overflow 之后 scrollTop 被顶到 5.5px —— 我的日程视图里 iframe 因此整体上移 6px，
+   顶上那条工具条被裁掉一截。改成 block 就没有行框，y 正好是 0。 */
+html.yts-on.yts-route-caltop [class*="index_iframeMain-"] > iframe {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
 /* =====================================================================
  * 十六、学情总览的成绩面板（#/studentCourse，插件自己追加的节点）
  * ---------------------------------------------------------------------
@@ -2327,10 +2419,7 @@ html.yts-on.yts-route-schoolcal [class*="tableBody___"] {
   border-top: none !important;
 }
 
-/* 四个视图按钮只留日历那个 */
-html.yts-on.yts-route-schoolcal [class*="tabbleCheck___"] > [class*="viewToggleItem___"]:not(:first-child) {
-  display: none !important;
-}
+/* 视图切换按钮整块去掉了（见上文 tabbleCheck___ 规则），这里不再单独藏其余几项 */
 
 /* 平台自己的导出（截图截不全 / Excel 格式乱）换成插件的 */
 html.yts-on.yts-route-schoolcal [class*="importStyle___"],
@@ -2354,8 +2443,10 @@ html.yts-on.yts-route-schoolcal .yts-export-btn {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  border-radius: 0 !important;
-  -webkit-mask-box-image: var(--yts-m6) var(--yts-s6) fill / calc(var(--yts-s6) * 1px) / 0 stretch;
+  /* 跟「上一周 / 下一周」同一档圆角（原来也是 6px 的连续曲率遮罩，看不出来） */
+  border-radius: 10px !important;
+  -webkit-mask-box-image: none;
+  mask-box-image: none;
   transition: background 0.2s ease, color 0.2s ease;
 }
 

@@ -3335,6 +3335,7 @@
   function schedTeardown() {
     schedCloseMenu();
     if (SCHED.btn) { SCHED.btn.remove(); SCHED.btn = null; }
+    schedSwitchRemove();
   }
 
   function schedToggleMenu() {
@@ -3390,6 +3391,225 @@
     }
     if (SCHED.menu && !SCHED.menu.isConnected) SCHED.menu = null;
   }
+
+  /* ---------- 视图切换：我的日程 / 校历 ----------
+   * 平台把这两个入口放在顶层的二级导航栏上。插件把那条栏整条收掉（content-app.css），
+   * 改成在 iframe 里自己画一组按钮：
+   *   周视图（#/index）          → 工具条左侧那个空槽 leftContent___
+   *   校历视图（#/schoolcalendar）→ 页头左侧 titleLeftBox___
+   * 校历视图没有周工具条，所以两边都要能落点，否则进去就出不来了。
+   * 点击时改顶层的 hash，壳层会照着换 iframe 的 src；按钮文字直接读壳层那两个菜单项，
+   * 跟随平台语言，读不到（跨域 / 壳层不在）才退回中文。
+   */
+  const SCHED_VIEWS = [
+    { hash: '#/calendar', frame: '#/index', fallback: '我的日程' },
+    { hash: '#/schoolcalendar', frame: '#/schoolcalendar', fallback: '校历' },
+  ];
+  const SCHED_SWITCH = { el: null };
+
+  function schedTopDoc() {
+    try {
+      const t = window.top;
+      if (t && t !== window && t.document && t.document.body) return t.document;
+    } catch (e) { /* 跨域：拿不到壳层 */ }
+    return null;
+  }
+
+  // 当前是哪个视图：看 iframe 自己的路由
+  function schedViewIndex() {
+    const h = (location.hash || '').replace(/^#/, '');
+    return /^\/schoolcalendar(\?|$)/.test(h) ? 1 : 0;
+  }
+
+  function schedLabels() {
+    const out = SCHED_VIEWS.map((v) => v.fallback);
+    const td = schedTopDoc();
+    if (!td) return out;
+    try {
+      const items = td.querySelectorAll('[class*="secondaryMenuItem"]');
+      for (let i = 0; i < items.length && i < out.length; i++) {
+        const t = (items[i].textContent || '').replace(/\s+/g, ' ').trim();
+        if (t) out[i] = t;
+      }
+    } catch (e) { /* 忽略 */ }
+    return out;
+  }
+
+  function schedSwitchHost() {
+    return doc.querySelector('[class*="leftContent___"]') || doc.querySelector('[class*="titleLeftBox___"]');
+  }
+
+  function schedGo(i) {
+    const v = SCHED_VIEWS[i];
+    if (!v || i === schedViewIndex()) return;
+    try {
+      window.top.location.hash = v.hash;
+      return;
+    } catch (e) { /* 壳层拿不到：退而求其次，改自己的路由 */ }
+    try { location.hash = v.frame; } catch (e2) { /* 忽略 */ }
+  }
+
+  function schedSwitchRemove() {
+    if (SCHED_SWITCH.el) { SCHED_SWITCH.el.remove(); SCHED_SWITCH.el = null; }
+  }
+
+  function schedSwitchEnsure() {
+    if (!state.enabled || routeOf() !== 'schoolcal' || !doc.body) { schedSwitchRemove(); return; }
+    const host = schedSwitchHost();
+    if (!host) { schedSwitchRemove(); return; }
+    let el = SCHED_SWITCH.el;
+    if (!el || !el.isConnected || el.parentNode !== host) {
+      if (el) el.remove();
+      el = doc.createElement('div');
+      el.className = 'yts-sched-switch';
+      SCHED_VIEWS.forEach((v, i) => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'yts-sched-switch__btn';
+        b.setAttribute('data-yts-view', String(i));
+        b.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          schedGo(i);
+        });
+        el.appendChild(b);
+      });
+      host.insertBefore(el, host.firstChild);
+      SCHED_SWITCH.el = el;
+    }
+    const labels = schedLabels();
+    const active = schedViewIndex();
+    for (let i = 0; i < el.children.length; i++) {
+      const b = el.children[i];
+      const t = labels[i] || '';
+      if (b.textContent !== t) b.textContent = t;
+      b.classList.toggle('is-active', i === active);
+    }
+  }
+
+  /* =====================================================================
+   * 任务提交区：一次可以选多个文件
+   * ---------------------------------------------------------------------
+   * 平台的 input 没有 multiple，change 处理也只取 files[0]；upload 还带互斥锁
+   * （正在传的时候再调会抛「保存中」，被外层的 .catch 吞掉），所以不能并发派发。
+   * 这里在 capture 阶段把一次多选拦下来，拆成「一次一个」的 change 依次派发：
+   *   - 平台每传完一个就把上传面板关掉（onCompleted），所以下一个文件之前先把面板
+   *     重新点开；面板没关（上传失败）就接着用同一个 input。
+   *   - 派发前先把 input.value 清空：React 的 value tracker 记的是上一次的假路径，
+   *     清掉才一定算「变了」，否则同名文件会被当成没变化而丢掉。
+   * ===================================================================== */
+  const UPLOAD_INPUT = '.student-achievement__upload-types input[type="file"]';
+  const UPLOAD = { running: false, queue: [], note: null, noteTimer: 0 };
+  let uploadDispatching = false;
+
+  function uploadWait(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
+  // 面板每次重开都是新的 input：补上 multiple
+  function uploadEnsure() {
+    if (!state.enabled || !doc.body) return;
+    const list = doc.querySelectorAll(UPLOAD_INPUT);
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i].multiple) list[i].multiple = true;
+    }
+  }
+
+  function uploadNote(text) {
+    if (!doc.body) return;
+    let el = UPLOAD.note;
+    if (!el || !el.isConnected) {
+      el = doc.createElement('div');
+      el.className = 'yts-upload-note';
+      doc.body.appendChild(el);
+      UPLOAD.note = el;
+    }
+    el.textContent = text;
+    el.classList.add('is-on');
+    clearTimeout(UPLOAD.noteTimer);
+    UPLOAD.noteTimer = setTimeout(() => { el.classList.remove('is-on'); }, 7000);
+  }
+
+  // 等平台把当前这个文件传完：面板被关掉（成功）或 input 从 disabled 变回可用（失败）
+  async function uploadSettle(input, timeout) {
+    const t0 = Date.now();
+    let sawBusy = false;
+    while (Date.now() - t0 < timeout) {
+      if (!input.isConnected) return 'closed';
+      if (input.disabled) sawBusy = true;
+      else if (sawBusy) return 'idle';
+      await uploadWait(120);
+    }
+    return 'timeout';
+  }
+
+  // 上传面板被平台关掉了：重新点开「添加附件」，等新的 input 出来
+  async function uploadReopen() {
+    const add = doc.querySelector('button.student-achievement-file--add');
+    if (!add) return null;
+    try { add.click(); } catch (e) { return null; }
+    for (let i = 0; i < 40; i++) {
+      const inp = doc.querySelector(UPLOAD_INPUT);
+      if (inp) return inp;
+      await uploadWait(100);
+    }
+    return null;
+  }
+
+  async function uploadBatch(files) {
+    let inp = doc.querySelector(UPLOAD_INPUT);
+    let done = 0;
+    for (let i = 0; i < files.length; i++) {
+      if (!inp || !inp.isConnected) {
+        inp = await uploadReopen();
+        if (!inp) break;
+      }
+      const dt = new DataTransfer();
+      dt.items.add(files[i]);
+      try { inp.value = ''; } catch (e) { /* 忽略 */ }
+      inp.files = dt.files;
+      uploadDispatching = true;
+      try { inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      finally { uploadDispatching = false; }
+      await uploadSettle(inp, 180000);
+      done++;
+    }
+    return done;
+  }
+
+  async function uploadDrain() {
+    UPLOAD.running = true;
+    try {
+      while (UPLOAD.queue.length) {
+        const files = UPLOAD.queue.shift();
+        const done = await uploadBatch(files);
+        if (done < files.length) {
+          uploadNote('还有 ' + (files.length - done) + ' 个文件没能传上去，请再选一次。');
+        }
+      }
+    } finally {
+      UPLOAD.running = false;
+    }
+  }
+
+  function uploadEnqueue(files) {
+    UPLOAD.queue.push(files);
+    if (!UPLOAD.running) uploadDrain();
+  }
+
+  doc.addEventListener('change', (e) => {
+    if (!state.enabled || uploadDispatching) return;
+    const t = e.target;
+    if (!t || t.tagName !== 'INPUT' || t.type !== 'file') return;
+    if (!t.matches || !t.matches(UPLOAD_INPUT)) return;
+    const files = t.files ? Array.from(t.files) : [];
+    if (!files.length) return;
+    // 上一批还在传：平台自己的 upload 有互斥锁，放过去会被静默丢掉，先排队
+    if (!UPLOAD.running && files.length < 2) return;   // 单选：照常走平台自己的流程
+    e.stopPropagation();
+    e.preventDefault();
+    uploadEnqueue(files);
+  }, true);
 
   /* =====================================================================
    * 问题反馈：点开先选「云谷课堂」还是「美化插件」
@@ -4257,6 +4477,7 @@
     }
     markShimmers();
     noticeEnsure();
+    uploadEnsure();
     ensurePopoverRow();
     hideInsightsNav();
     fbEnsure();
@@ -4281,7 +4502,7 @@
         markAccents(doc.querySelector('.student-task-rich-text'));
       }
       else if (route === 'insights') markAccents(doc.querySelector('[class*="detail_content-"]'));
-      else if (route === 'schoolcal') { markCalEvents(); schedEnsure(); }
+      else if (route === 'schoolcal') { markCalEvents(); schedEnsure(); schedSwitchEnsure(); }
       xqEnsure();
       ensureFab();
       return;
