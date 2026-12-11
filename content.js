@@ -139,6 +139,7 @@
    *   --yts-sq-<r>-line   浅色发丝边 / -line-d 深色发丝边
    *   --yts-sq-<r>-fill   阴影层的形状
    *   --yts-sq-<r>-ring   环形遮罩：把阴影层的内部挖掉，只留落在卡片外面的阴影
+   *                       （洞必须是透明的：mask 走 alpha 通道，画成黑色等于没挖）
    *   --yts-sq-<r>-s      表面切片宽度（数字），-ss 是阴影层切片宽度
    */
   const SQ_K = { e: 1.528665, a: 1.088493, b: 0.868407, p1: 0.074911, p2: 0.631494, c: 0.169060, d: 0.372824 };
@@ -226,7 +227,7 @@
         '--yts-sq-' + r + '-line:' + sqUrl(sqSvg(size, '<path d="' + d1 + '" fill="none" stroke="rgba(55,53,47,.14)" stroke-width="1"/>')),
         '--yts-sq-' + r + '-line-d:' + sqUrl(sqSvg(size, '<path d="' + d1 + '" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="1"/>')),
         '--yts-sq-' + r + '-fill:' + sqUrl(sqSvg(sSize, '<path d="' + dA + '" fill="#0f0f0f"/>')),
-        '--yts-sq-' + r + '-ring:' + sqUrl(sqSvg(sSize, '<rect width="' + sSize + '" height="' + sSize + '" fill="#fff"/><path d="' + dA + '" fill="#000"/>'))
+        '--yts-sq-' + r + '-ring:' + sqUrl(sqSvg(sSize, '<path fill-rule="evenodd" fill="#fff" d="M0 0H' + sSize + 'V' + sSize + 'H0Z ' + dA + '"/>'))
       );
     });
     const st = doc.createElement('style');

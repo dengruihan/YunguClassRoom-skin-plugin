@@ -1078,8 +1078,18 @@ html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:active {
   transform: translateY(0) scale(0.995);
 }
 
+/* 逾期：左边一道红晕，到 42% 处淡回玻璃。
+   * 渐变是背景图，默认按 padding-box 定位并且平铺；这层 ::after 有 21px 的透明边框（留给九宫格发丝边），
+   * 平铺会在左、右边框里各露一块瓦片：左边是上一块的尾（白），右边是下一块的头（红），两条都是硬边。
+   * 所以要从 border-box 起画，并且不平铺。 */
 html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"][data-yts-level="overdue"]::after {
-  background: linear-gradient(90deg, rgba(229, 72, 77, 0.1), var(--yts-glass) 42%);
+  background: linear-gradient(90deg, rgba(229, 72, 77, 0.1), var(--yts-glass) 42%) no-repeat border-box;
+}
+
+/* hover：红晕加深、尾段换成更亮的玻璃，和其它卡片的 hover 反馈对齐
+   （逾期规则的权重和 :hover::after 一样，写在后面会一直盖着它，所以要单独给一条） */
+html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"][data-yts-level="overdue"]:hover::after {
+  background: linear-gradient(90deg, rgba(229, 72, 77, 0.14), var(--yts-glass-strong) 42%) no-repeat border-box;
 }
 
 html.yts-frame.yts-on .yts-hidden {
