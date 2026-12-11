@@ -3897,6 +3897,26 @@
     return null;
   }
 
+  // 平台当前挂在作业上的成果文件数（编辑态的文件卡片，「添加附件」那张不算）
+  function uploadAttached() {
+    let n = 0;
+    const list = doc.querySelectorAll('.student-achievement-file');
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i].classList.contains('student-achievement-file--add')) n++;
+    }
+    return n;
+  }
+
+  // 面板关掉后 React 还要再提交一次渲染，等文件卡片真的多出来
+  async function uploadAttachedWait(expect, timeout) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) {
+      if (uploadAttached() >= expect) return true;
+      await uploadWait(120);
+    }
+    return false;
+  }
+
   async function uploadBatch(files, sel) {
     const q = sel || UPLOAD_INPUT;
     let inp = doc.querySelector(q);
@@ -3913,8 +3933,9 @@
       uploadDispatching = true;
       try { inp.dispatchEvent(new Event('change', { bubbles: true })); }
       finally { uploadDispatching = false; }
-      await uploadSettle(inp, 180000);
-      done++;
+      // 只有面板被平台关掉（onCompleted）才算这个文件传上去了；
+      // input 从 disabled 变回可用是失败、超时是未知，两种都不计数
+      if (await uploadSettle(inp, 180000) === 'closed') done++;
     }
     return done;
   }
@@ -4146,11 +4167,17 @@
   }
 
   // 传完点平台自己的提交按钮（editing + 文件视图里那个 primary 按钮）
-  async function pasteSubmit() {
+  // expect：点提交之前平台上至少要有这么多文件。少一张就说明上传没成功 ——
+  // 这时候点提交，对不要求附件的任务等于把作业标成「已交、无附件」，学生端撤不回来，所以宁可不点。
+  async function pasteSubmit(expect) {
     for (let i = 0; i < 100; i++) {
       const box = doc.querySelector('.student-achievement__result--editing .student-achievement__edit-actions');
       const btn = box ? box.querySelector('button.ant-btn-primary') : null;
       if (btn && !btn.disabled) {
+        if (expect > 0 && uploadAttached() < expect) {
+          uploadNote('文件没能传上去，没有点提交，请再粘贴一次。');
+          return false;
+        }
         try { btn.click(); } catch (e) { /* 忽略 */ }
         uploadNote('已粘贴并提交。');
         return true;
@@ -4168,21 +4195,25 @@
     }
     paste.busy = true;
     try {
+      const before = uploadAttached();
       const inp = await pasteOpen();
       if (!inp) {
         uploadNote('这个任务现在不能传附件（已交、已归档或不可编辑）。');
         return;
       }
-      const n = await uploadBatch(files, PASTE_INPUT);
-      if (n < files.length) {
-        uploadNote('还有 ' + (files.length - n) + ' 个文件没传上去，请再粘贴一次。');
+      await uploadBatch(files, PASTE_INPUT);
+      // 以平台的文件卡片为准：面板被关掉只说明平台结束了这次上传，文件不一定真的挂上了
+      const ok = await uploadAttachedWait(before + files.length, 4000);
+      const landed = Math.max(0, uploadAttached() - before);
+      if (!ok || landed < files.length) {
+        uploadNote('还有 ' + (files.length - landed) + ' 个文件没能传上去，请再粘贴一次。');
         return;
       }
       if (!state.pasteSubmit) {
-        uploadNote('已上传 ' + n + ' 个文件，点提交按钮完成提交。');
+        uploadNote('已上传 ' + landed + ' 个文件，点提交按钮完成提交。');
         return;
       }
-      await pasteSubmit();
+      await pasteSubmit(before + files.length);
     } finally {
       paste.busy = false;
     }
