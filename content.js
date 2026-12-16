@@ -2476,9 +2476,11 @@
     xqIds()
       .then(() => {
         const q = 'studentUserId=' + xq.uid + '&courseId=' + cid + '&semesterId=' + xq.semId;
+        const tpl = j('/evaluation/api/evaluation/getTemplateByCourseIdAndSemesterId?courseId=' + cid + '&semesterId=' + xq.semId).catch(() => null);
         return Promise.all([
           j('/api/studentInfoAndCourseScore?' + q + '&ifStudentView=true'),
           j('/api/listEvaluationScoreByStuId?' + q + '&status=1&ifStudentView=true'),
+          tpl,
         ]);
       })
       .then((res) => {
@@ -2491,6 +2493,8 @@
           // 只取总成绩这两项；接口里还带着姓名 / 学号 / 头像，不往外拿
           level: info && info.courseScore ? String(info.courseScore) : '',
           levelColor: info && info.scoreColor ? String(info.scoreColor) : '',
+          // 等级阶梯（每档上下限 + 绩点）：提分估算要用
+          ladder: xqLadderFrom(res[2] && res[2].content ? res[2].content : null),
         };
       })
       .catch(() => {
@@ -2518,6 +2522,260 @@
     if (got !== null) return { num: String(it.score) };
     if (it.levelName) return { lv: String(it.levelName), color: it.scoreColor };
     return {};
+  }
+
+  /* ---------- 提分榜：按等权估算「提升哪一项最能涨分」 ---------- */
+  // 学生端拿不到小项权重（listEvaluationScoreByStuId 的 weights 全为 null，模板里的
+  // gradeShow.weight 也只是一个显示开关），所以这里按「已评分小项等权」估算：
+  // 某个小项升一档的分差 ÷ 小项数 ≈ 这门课总成绩的估计提升。界面上标注「等权估算」。
+  // 等级阶梯（每档上下限 + 绩点）来自模板接口的 evaluationCriterionItemResponseModels。
+
+  function xqLadderFrom(tpl) {
+    const raw = tpl && tpl.evaluationCriterionItemResponseModels;
+    if (!Array.isArray(raw)) return null;
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < raw.length; i++) {
+      const it = raw[i];
+      if (!it) continue;
+      const lo = xqNum(it.lowerLimit);
+      const hi = xqNum(it.upperLimit);
+      if (lo === null || hi === null || hi <= lo) continue;
+      const id = it.id === null || it.id === undefined ? '' : String(it.id);
+      const key = id || lo + '|' + hi + '|' + (it.levelName || it.levelEName || '');
+      if (seen[key]) continue;
+      seen[key] = 1;
+      out.push({
+        id: id,
+        zh: it.levelName ? String(it.levelName) : '',
+        en: it.levelEName ? String(it.levelEName) : '',
+        lo: lo,
+        hi: hi,
+        mid: (lo + hi) / 2,
+        color: it.color ? String(it.color) : '',
+        gp: it.gradePoint === null || it.gradePoint === undefined ? '' : String(it.gradePoint),
+      });
+    }
+    if (out.length < 2) return null;
+    out.sort((a, b) => b.lo - a.lo); // 最高档在前
+    return out;
+  }
+
+  function xqLvNorm(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  // 评价项现在在哪一档（0 = 最高档）；对不上阶梯返回 -1
+  function xqLvIdx(it, ladder) {
+    const raw = it.evaluationCriteriaItemId;
+    if (raw !== null && raw !== undefined && raw !== '') {
+      const id = String(raw);
+      for (let i = 0; i < ladder.length; i++) {
+        if (ladder[i].id === id) return i;
+      }
+    }
+    const names = [it.levelName, it.levelEnName].filter(Boolean).map(xqLvNorm);
+    if (names.length) {
+      for (let i = 0; i < ladder.length; i++) {
+        if (names.indexOf(xqLvNorm(ladder[i].zh)) > -1 || names.indexOf(xqLvNorm(ladder[i].en)) > -1) return i;
+      }
+    }
+    // 名字里的 [n] 一般就是档位序号（超越 [5] ↔ gradePoint 5）
+    const m = /\[(\d+)\]/.exec(String(it.levelName || it.levelEnName || ''));
+    if (m) {
+      for (let i = 0; i < ladder.length; i++) {
+        if (ladder[i].gp === m[1]) return i;
+      }
+    }
+    return -1;
+  }
+
+  // 百分制得分 pct 落在哪一档（0 = 最高档）
+  function xqLvAt(pct, ladder) {
+    for (let i = 0; i < ladder.length; i++) {
+      if (pct >= ladder[i].lo && pct < ladder[i].hi) return i;
+    }
+    return pct >= ladder[0].lo ? 0 : ladder.length - 1;
+  }
+
+  // 界面语言：平台给的是英文等级名就用英文，中文就用中文
+  function xqLadEn(ladder, sample) {
+    const s = xqLvNorm(sample);
+    if (s) {
+      for (let i = 0; i < ladder.length; i++) {
+        if (xqLvNorm(ladder[i].en) === s) return true;
+        if (xqLvNorm(ladder[i].zh) === s) return false;
+      }
+      return !/[\u4e00-\u9fff]/.test(sample);
+    }
+    return false;
+  }
+
+  function xqLvName(L, en) {
+    return en ? L.en || L.zh : L.zh || L.en;
+  }
+
+  function xqFmtNum(v) {
+    return String(Math.round(v * 100) / 100);
+  }
+
+  function xqFmtPct(v) {
+    return String(Math.round(v * 10) / 10);
+  }
+
+  function xqFmtGain(v) {
+    if (!(v > 0)) return '0';
+    if (v < 0.005) return '<0.01';
+    return (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+  }
+
+  function xqBoostRank(cats, ladder, sample) {
+    if (!ladder || ladder.length < 2 || !cats || !cats.length) return null;
+    const items = [];
+    const walk = (list, path) => {
+      for (let i = 0; i < (list || []).length; i++) {
+        const cat = list[i];
+        if (!cat) continue;
+        const cname = cat.categoryName ? String(cat.categoryName) : '';
+        const p = cname ? (path ? path + ' / ' + cname : cname) : path;
+        const its = cat.evaluationItemList || [];
+        for (let j = 0; j < its.length; j++) {
+          if (its[j]) items.push({ it: its[j], cat: p });
+        }
+        if (cat.childrenList && cat.childrenList.length) walk(cat.childrenList, p);
+      }
+    };
+    walk(cats, '');
+
+    let n = 0;
+    let sampleText = sample || '';
+    const rows = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i].it;
+      const got = xqNum(it.score);
+      const full = xqNum(it.totalScore);
+      const hasNum = got !== null && full !== null && full > 0;
+      let idx = -1;
+      if (!hasNum) {
+        const lvName = it.levelName || it.levelEnName || '';
+        if (!lvName) continue; // 未评分：不算进等权分母
+        idx = xqLvIdx(it, ladder);
+        if (idx < 0) continue;
+        if (!sampleText) sampleText = String(lvName);
+      }
+      n++;
+      const name = it.evaluationItemName ? String(it.evaluationItemName) : '—';
+      if (hasNum) {
+        const pct = Math.max(0, Math.min(100, (got / full) * 100));
+        const cur = xqLvAt(pct, ladder);
+        if (cur < 1) continue; // 已经在最高一档
+        const up = ladder[cur - 1];
+        const gain = up.mid - pct;
+        if (!(gain > 0)) continue;
+        rows.push({
+          num: true,
+          name: name,
+          cat: items[i].cat,
+          val: xqFmtNum(got) + ' / ' + xqFmtNum(full),
+          pct: pct,
+          up: up,
+          gain: gain,
+        });
+      } else {
+        if (idx < 1) continue; // 已经在最高一档
+        const cur = ladder[idx];
+        const up = ladder[idx - 1];
+        rows.push({
+          num: false,
+          name: name,
+          cat: items[i].cat,
+          lvName: String(it.levelName || it.levelEnName || ''),
+          lvColor: cur.color,
+          lo: cur.lo,
+          hi: cur.hi,
+          loMid: cur.mid,
+          up: up,
+          gain: up.mid - cur.mid,
+        });
+      }
+    }
+    if (!n) return null;
+    for (let i = 0; i < rows.length; i++) rows[i].est = rows[i].gain / n;
+    rows.sort((a, b) => b.est - a.est);
+    return { n: n, rows: rows, en: xqLadEn(ladder, sampleText) };
+  }
+
+  function xqBoostRow(row, i, n, en) {
+    const li = xqEl('li', 'yts-xq-boost-row');
+    li.appendChild(xqEl('span', 'yts-xq-boost-rank', String(i + 1)));
+    const main = xqEl('span', 'yts-xq-boost-main');
+    main.appendChild(xqEl('span', 'yts-xq-boost-name', row.name));
+    if (row.cat) main.appendChild(xqEl('span', 'yts-xq-boost-cat', row.cat));
+    li.appendChild(main);
+
+    const upName = xqLvName(row.up, en);
+    const flow = xqEl('span', 'yts-xq-boost-flow');
+    if (row.num) {
+      flow.appendChild(xqEl('span', 'yts-xq-boost-val', row.val + '（' + xqFmtPct(row.pct) + '%）'));
+    } else {
+      flow.appendChild(xqLv(row.lvName, row.lvColor));
+    }
+    flow.appendChild(xqEl('span', 'yts-xq-boost-arrow', '→'));
+    flow.appendChild(xqLv(upName, row.up.color));
+    li.appendChild(flow);
+
+    const est = xqEl('span', 'yts-xq-boost-est');
+    est.appendChild(xqEl('span', 'yts-xq-boost-tilde', '≈'));
+    est.appendChild(xqEl('span', 'yts-xq-boost-gain', '+' + xqFmtGain(row.est)));
+    li.appendChild(est);
+
+    // 悬停看算法（等权假设下的分差和除数）
+    const tail = ' 分差 ' + xqFmtNum(row.gain) + ' ÷ ' + n + ' 个小项 ≈ +' + xqFmtGain(row.est) + ' 分（等权估算）';
+    if (row.num) {
+      li.title = '当前 ' + row.val + '（' + xqFmtPct(row.pct) + '%）→ 更高一档 ' + upName +
+        '（' + xqFmtNum(row.up.lo) + '–' + xqFmtNum(row.up.hi) + '，按中点 ' + xqFmtNum(row.up.mid) + ' 计）' + tail;
+    } else {
+      li.title = '当前 ' + row.lvName + '（' + xqFmtNum(row.lo) + '–' + xqFmtNum(row.hi) + '，按中点 ' + xqFmtNum(row.loMid) +
+        ' 计）→ 更高一档 ' + upName + '（' + xqFmtNum(row.up.lo) + '–' + xqFmtNum(row.up.hi) + '，按中点 ' + xqFmtNum(row.up.mid) + ' 计）' + tail;
+    }
+    return li;
+  }
+
+  function xqBoostEl(c) {
+    if (!c || !c.ladder || !c.cats || !c.cats.length) return null;
+    const rank = xqBoostRank(c.cats, c.ladder, c.level || '');
+    if (!rank) return null;
+    const box = xqEl('div', 'yts-xq-boost');
+    const head = xqEl('div', 'yts-xq-boost-head');
+    head.appendChild(xqEl('span', 'yts-xq-boost-title', '提分榜'));
+    head.appendChild(xqEl('span', 'yts-xq-est', '等权估算'));
+    head.appendChild(xqEl('span', 'yts-xq-boost-sub',
+      rank.n + ' 个已评分小项等权 · ' + (rank.rows.length ? rank.rows.length + ' 项有提升空间' : '都已到最高档')));
+    box.appendChild(head);
+
+    if (!rank.rows.length) {
+      box.appendChild(xqEl('p', 'yts-xq-boost-empty', '已评分的小项都在最高档，没有可提升的空间。'));
+      return box;
+    }
+
+    const top = 5;
+    const first = Math.min(top, rank.rows.length);
+    const list = xqEl('ol', 'yts-xq-boost-list');
+    for (let i = 0; i < first; i++) list.appendChild(xqBoostRow(rank.rows[i], i, rank.n, rank.en));
+    box.appendChild(list);
+
+    if (rank.rows.length > top) {
+      const more = xqEl('details', 'yts-xq-boost-more');
+      more.appendChild(xqEl('summary', 'yts-xq-boost-sum', '展开其余 ' + (rank.rows.length - top) + ' 项'));
+      const rest = xqEl('ol', 'yts-xq-boost-list');
+      for (let i = top; i < rank.rows.length; i++) rest.appendChild(xqBoostRow(rank.rows[i], i, rank.n, rank.en));
+      more.appendChild(rest);
+      box.appendChild(more);
+    }
+
+    box.appendChild(xqEl('p', 'yts-xq-boost-note',
+      '平台不下发小项权重，这里按等权假设估算：把某个小项提升一档（到更高一档区间中点），总成绩（百分制）大约涨「分差 ÷ 小项数」。只是参考。'));
+    return box;
   }
 
   function xqCatEl(cat) {
@@ -2575,6 +2833,8 @@
     } else if (!c.cats.length) {
       box.appendChild(xqEl('p', 'yts-xq-note', '这门课在成绩册里还没有组成明细。'));
     } else {
+      const boost = xqBoostEl(c);
+      if (boost) box.appendChild(boost);
       const wrap = xqEl('div', 'yts-xq-cats');
       for (let i = 0; i < c.cats.length; i++) wrap.appendChild(xqCatEl(c.cats[i]));
       box.appendChild(wrap);

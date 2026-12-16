@@ -2511,6 +2511,186 @@ html.yts-on .yts-xq-item-fb {
 }
 
 
+/* 提分榜（等权估算）：课程成绩组成里，按小项升一档的估算涨幅排序 */
+html.yts-on .yts-xq-boost {
+  margin: 2px 0 10px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--yts-border);
+  border-radius: 8px;
+  background: var(--yts-surface);
+}
+
+html.yts-on .yts-xq-boost-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 2px;
+}
+
+html.yts-on .yts-xq-boost-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--yts-text);
+}
+
+html.yts-on .yts-xq-est {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--yts-amber-soft);
+  color: var(--yts-amber);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+html.yts-on .yts-xq-boost-sub {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--yts-text-3);
+}
+
+html.yts-on .yts-xq-boost-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+html.yts-on .yts-xq-boost-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--yts-border);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+html.yts-on .yts-xq-boost > .yts-xq-boost-list > .yts-xq-boost-row:first-child {
+  border-top: 0;
+}
+
+html.yts-on .yts-xq-boost-rank {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--yts-hover);
+  color: var(--yts-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-on .yts-xq-boost > .yts-xq-boost-list > .yts-xq-boost-row:first-child .yts-xq-boost-rank {
+  background: var(--yts-accent-soft);
+  color: var(--yts-accent);
+}
+
+html.yts-on .yts-xq-boost-main {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+html.yts-on .yts-xq-boost-name {
+  color: var(--yts-text);
+  word-break: break-word;
+}
+
+html.yts-on .yts-xq-boost-cat {
+  font-size: 11px;
+  color: var(--yts-text-3);
+}
+
+html.yts-on .yts-xq-boost-flow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--yts-text-2);
+}
+
+html.yts-on .yts-xq-boost-val {
+  font-variant-numeric: tabular-nums;
+}
+
+html.yts-on .yts-xq-boost-arrow {
+  color: var(--yts-text-3);
+  font-size: 11px;
+}
+
+html.yts-on .yts-xq-boost-est {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--yts-green);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html.yts-on .yts-xq-boost-tilde {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--yts-text-3);
+}
+
+html.yts-on .yts-xq-boost-more {
+  margin-top: 2px;
+}
+
+html.yts-on .yts-xq-boost-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--yts-accent);
+  user-select: none;
+}
+
+html.yts-on .yts-xq-boost-sum::-webkit-details-marker {
+  display: none;
+}
+
+html.yts-on .yts-xq-boost-sum::before {
+  content: "▸";
+  font-size: 10px;
+  color: var(--yts-text-3);
+  transition: transform var(--yts-d-micro) var(--yts-ease);
+}
+
+html.yts-on .yts-xq-boost-more[open] > .yts-xq-boost-sum::before {
+  transform: rotate(90deg);
+}
+
+html.yts-on .yts-xq-boost-empty,
+html.yts-on .yts-xq-boost-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--yts-text-3);
+}
+
+
 /* =====================================================================
  * 十七、任务页外壳：二级导航栏收掉
  * ---------------------------------------------------------------------
