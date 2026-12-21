@@ -26,8 +26,10 @@
     motion: 'full',
     markAll: false,
     pasteSubmit: false,
+    tz: 'beijing',
   };
   const SPLASH_EVERY = ['always', 'daily', 'session'];
+  const TZS = ['beijing', 'local'];
   const MOTIONS = ['full', 'lite', 'off'];
   const THEMES = ['system', 'light', 'dark'];
   const SORTS = ['default', 'submit', 'deadline', 'publish'];
@@ -55,6 +57,17 @@
   let toastTimer = 0;
   let logoutArmed = 0;
 
+  // 设置页自己就在电脑时区里，把时区名和 UTC 偏移写出来，选之前能看清会换成什么
+  function localTzLabel() {
+    let name = '';
+    try { name = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { name = ''; }
+    const off = -new Date().getTimezoneOffset(); // 分钟，东区为正
+    const abs = Math.abs(off);
+    const two = (n) => (n < 10 ? '0' + n : '' + n);
+    const utc = 'UTC' + (off < 0 ? '-' : '+') + two(Math.floor(abs / 60)) + (abs % 60 ? ':' + two(abs % 60) : '');
+    return name ? name + ' · ' + utc : utc;
+  }
+
   /* ---------- 插件设置 ---------- */
   function normalize(s) {
     const out = Object.assign({}, DEFAULT, s || {});
@@ -70,6 +83,7 @@
     if (!MOTIONS.includes(out.motion)) out.motion = 'full';
     out.markAll = out.markAll === true;
     if (typeof out.pasteSubmit !== 'boolean') out.pasteSubmit = false;
+    if (!TZS.includes(out.tz)) out.tz = 'beijing';
     return out;
   }
 
@@ -103,7 +117,11 @@
     segSet('sortSeg', settings.sort);
     segSet('dirSeg', settings.sortDir);
     segSet('motionSeg', settings.motion);
+    segSet('tzSeg', settings.tz);
     segSet('langSeg', lang);
+    $('tzHint').textContent = settings.tz === 'local'
+      ? '按电脑时区（' + localTzLabel() + '）：卡片上的截止时间会换算成电脑时区，倒计时对着同一个时刻算'
+      : '默认按北京时间：平台写的截止时间原样保留，倒计时按北京时间算';
     document.documentElement.dataset.theme = effectiveDark(settings.theme) ? 'dark' : 'light';
     $('motionHint').textContent = reduceMq.matches
       ? '系统开了「减少动态效果」，这里按「精简」处理'
@@ -441,6 +459,14 @@
     const b = e.target.closest('button');
     if (!b || !b.dataset.v) return;
     settings.splashEvery = b.dataset.v;
+    save();
+    render();
+  });
+
+  $('tzSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !b.dataset.v) return;
+    settings.tz = b.dataset.v;
     save();
     render();
   });

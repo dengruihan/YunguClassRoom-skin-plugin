@@ -140,6 +140,20 @@
   </section>
 
   <section class="card">
+    <div class="card-head"><h2>时间显示</h2></div>
+    <div class="rows">
+      <div class="row">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <span class="main"><b>截止时间与倒计时</b><small id="tzHint">倒计时和卡片上的截止时间永远用同一个时区</small></span>
+        <span class="seg" id="tzSeg" role="group" aria-label="截止时间与倒计时用的时区">
+          <button type="button" data-v="beijing">北京时间</button>
+          <button type="button" data-v="local">电脑时区</button>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
     <div class="card-head"><h2>任务提交</h2></div>
     <div class="rows">
       <label class="row" for="markAll">

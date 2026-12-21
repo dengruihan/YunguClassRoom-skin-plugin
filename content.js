@@ -47,6 +47,7 @@
     motion: 'full',
     markAll: false, // 所有任务都可标记为已交（插件自己补按钮）
     pasteSubmit: false, // 粘贴文件传完是否直接提交（默认只上传，提交留给用户点）
+    tz: 'beijing', // 截止时间与倒计时用哪个时区：beijing 北京时间（默认）/ local 电脑时区
   };
   const hasExt = typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
 
@@ -108,6 +109,7 @@
     motion: 'full',
     markAll: false,
     pasteSubmit: false,
+    tz: 'beijing',
     course: '',
     filter: 'all',
     sort: 'default',
@@ -250,6 +252,7 @@
     if (!MOTIONS.some((x) => x.key === out.motion)) out.motion = 'full';
     out.markAll = out.markAll === true;
     if (typeof out.pasteSubmit !== 'boolean') out.pasteSubmit = false;
+    if (out.tz !== 'local') out.tz = 'beijing';
     // 启动动画的两项也要原样带回来：写设置时漏掉它们会被重置成默认
     if (typeof out.splash !== 'boolean') out.splash = true;
     if (out.splashEvery !== 'daily' && out.splashEvery !== 'session') out.splashEvery = 'always';
@@ -328,6 +331,7 @@
       motion: state.motion,
       markAll: state.markAll,
       pasteSubmit: state.pasteSubmit,
+      tz: state.tz,
     };
     mirror(payload);
     if (hasExt) {
@@ -351,6 +355,7 @@
     state.motion = s.motion;
     state.markAll = !!s.markAll;
     state.pasteSubmit = s.pasteSubmit === true;
+    state.tz = s.tz === 'local' ? 'local' : 'beijing';
   }
 
   // 深色模式要连外层外壳一起压暗，所以把状态同步到顶层文档
@@ -547,7 +552,42 @@
     root.classList.toggle('yts-app', !!r && !BESPOKE[r]);
   }
 
+  /* ---------- 时区 ---------- */
+  // 平台卡片上的截止时间永远按北京时间写（服务端写死 Asia/Shanghai；实测和接口的
+  // deadlineTimeMillis 逐条对得上）。倒计时以前拿这段文字按电脑时区去解析，于是整个
+  // 时区差都被算进去了。现在解析一律按北京时间还原成「真正的时刻」，倒计时对着这个时刻算；
+  // 选了「电脑时区」时，再把卡片上的截止文字换算过去——两处永远同一个时区。
+  const BJ = 8 * 3600000; // 北京时间固定 UTC+8，没有夏令时
+
+  function useLocalTz() {
+    return state.tz === 'local';
+  }
+
+  // 显示时区下的年月日时分
+  function tzParts(ts) {
+    if (useLocalTz()) {
+      const d = new Date(ts);
+      return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), hh: d.getHours(), mm: d.getMinutes() };
+    }
+    const d = new Date(ts + BJ);
+    return { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(), hh: d.getUTCHours(), mm: d.getUTCMinutes() };
+  }
+
+  // 显示时区下「now 那天」的 0 点，再往后数 addDays 天。
+  // 电脑时区走本地 Date（夏令时切换那天也准），北京时间是固定偏移，直接算。
+  function dayStart(now, addDays) {
+    if (useLocalTz()) {
+      const d = new Date(now);
+      d.setHours(0, 0, 0, 0);
+      if (addDays) d.setDate(d.getDate() + addDays);
+      return d.getTime();
+    }
+    const d = new Date(now + BJ);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + addDays * DAY - BJ;
+  }
+
   /* ---------- 截止时间解析 ---------- */
+  // 平台写的文字 → 真正的时刻（毫秒）。文字按北京时间读，不管设置里选的是哪个时区。
   function parseDeadline(text) {
     if (!text) return null;
     let y = null, mo = null, d = null;
@@ -558,15 +598,16 @@
       const short = /(\d{1,2})[-/.](\d{1,2})/.exec(text);
       if (!short) return null;
       mo = +short[1]; d = +short[2];
-      const now = new Date();
-      y = now.getFullYear();
-      // 站点只写到月日：比今天早半年以上的，按明年处理
-      if (now.getTime() - new Date(y, mo - 1, d).getTime() > 180 * DAY) y += 1;
+      // 站点只写到月日：比北京时间的今天早半年以上的，按明年处理
+      const today = new Date(Date.now() + BJ);
+      y = today.getUTCFullYear();
+      const todayTs = Date.UTC(y, today.getUTCMonth(), today.getUTCDate());
+      if (todayTs - Date.UTC(y, mo - 1, d) > 180 * DAY) y += 1;
     }
     const time = /(\d{1,2}):(\d{2})/.exec(text);
     const hh = time ? +time[1] : 23;
     const mm = time ? +time[2] : 59;
-    const ts = new Date(y, mo - 1, d, hh, mm, 0, 0).getTime();
+    const ts = Date.UTC(y, mo - 1, d, hh, mm, 0, 0) - BJ;
     return Number.isFinite(ts) ? ts : null;
   }
 
@@ -599,13 +640,12 @@
     return { label: label, level: level };
   }
 
+  // 「今天 / 明天 / 7 天内」按显示时区划天，和卡片上写的截止时间对得上
   function bucket(ts, now) {
     if (ts < now) return 'overdue';
-    const n = new Date(now);
-    const start = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-    if (ts < start + DAY) return 'today';
-    if (ts < start + 2 * DAY) return 'tomorrow';
-    if (ts < start + 8 * DAY) return 'week';
+    if (ts < dayStart(now, 1)) return 'today';
+    if (ts < dayStart(now, 2)) return 'tomorrow';
+    if (ts < dayStart(now, 8)) return 'week';
     return 'later';
   }
 
@@ -622,13 +662,67 @@
   }
 
   function fmtShort(ts) {
-    const d = new Date(ts);
-    return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const p = tzParts(ts);
+    return pad(p.mo) + '-' + pad(p.d) + ' ' + pad(p.hh) + ':' + pad(p.mm);
   }
 
+  // 只用来拼统计接口的查询区间（前后各留 30 天），不是给人看的，按本机时区就行
   function fmtDate(ts) {
     const d = new Date(ts);
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  /* ---------- 卡片上的截止时间文字 ---------- */
+  // 平台那个 <div class="deadTime___"> 里只有一个文本节点，是 React 管的：只改 nodeValue，
+  // 不换节点——换成新节点会让 React 手里的引用失效，平台之后再改截止时间就写不回来了。
+  function setDeadlineText(el, text) {
+    const node = el.firstChild;
+    if (node && node.nodeType === 3 && el.childNodes.length === 1) {
+      if (node.nodeValue !== text) node.nodeValue = text;
+      return;
+    }
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  // 平台写的原文。改写后原文存在 data-yts-orig 里；平台自己把截止时间改了（React 写回新文字）
+  // 就以新文字为准。
+  function deadlineRaw(el) {
+    const cur = el.textContent || '';
+    if (el.dataset.ytsOrig === undefined) return cur;
+    if (cur !== el.dataset.ytsShown && cur !== el.dataset.ytsOrig) {
+      delete el.dataset.ytsOrig;
+      delete el.dataset.ytsShown;
+      return cur;
+    }
+    return el.dataset.ytsOrig;
+  }
+
+  // 把北京时间的截止文字换算成电脑时区，格式跟着原文走（带不带年份、用哪种分隔符）
+  function localDeadlineText(raw, ts) {
+    if (!/\d{1,2}:\d{2}/.test(raw)) return null; // 没写时间的极少见，不凭空补一个时间
+    const p = tzParts(ts);
+    const full = /(\d{4})([-/.])(\d{1,2})\2(\d{1,2})/.exec(raw);
+    let date;
+    if (full) {
+      date = p.y + full[2] + pad(p.mo) + full[2] + pad(p.d);
+    } else {
+      const short = /(\d{1,2})([-/.])(\d{1,2})/.exec(raw);
+      date = pad(p.mo) + (short ? short[2] : '-') + pad(p.d);
+    }
+    return date + ' ' + pad(p.hh) + ':' + pad(p.mm);
+  }
+
+  // 按显示时区把截止文字写回卡片；北京时区下原样不动（平台写的本来就是北京时间）
+  function renderDeadline(el, raw, ts) {
+    const want = useLocalTz() && ts !== null ? localDeadlineText(raw, ts) : raw;
+    setDeadlineText(el, want === null ? raw : want);
+    if (want === null || want === raw) {
+      delete el.dataset.ytsOrig;
+      delete el.dataset.ytsShown;
+      return;
+    }
+    el.dataset.ytsOrig = raw;
+    el.dataset.ytsShown = want;
   }
 
   /* ---------- 强调色标记 ---------- */
@@ -735,7 +829,9 @@
       const deadEl = card.querySelector('[class*="deadTime___"]');
       const statusEl = card.querySelector('[class*="status___"]');
       const status = statusEl ? statusEl.textContent.trim() : '';
-      const ts = parseDeadline(deadEl ? deadEl.textContent : '');
+      const raw = deadEl ? deadlineRaw(deadEl) : '';
+      const ts = parseDeadline(raw);
+      if (deadEl && ts !== null) renderDeadline(deadEl, raw, ts);
       const pending = ts !== null && !DONE.test(status);
       let chip = card.querySelector('.yts-due');
 
@@ -1993,6 +2089,12 @@
     sort.pages = 1;
     sort.missing = 0;
     if (!keepFab) removeFab();
+    // 电脑时区模式下改写过的截止时间要还原：关掉插件后云谷课堂得完全恢复原样
+    doc.querySelectorAll('[class*="deadTime___"][data-yts-orig]').forEach((el) => {
+      setDeadlineText(el, el.dataset.ytsOrig);
+      delete el.dataset.ytsOrig;
+      delete el.dataset.ytsShown;
+    });
 
     const dirty = bar || tabInd || doc.querySelector('.yts-due, .yts-bar, .yts-empty, .yts-submit, .yts-hidden, [data-yts-level], [data-yts-count]');
     if (!dirty) return;
@@ -2231,6 +2333,32 @@
   function xqNum(v) {
     const n = parseFloat(v);
     return Number.isFinite(n) ? n : null;
+  }
+
+  // 成绩等第（5 / 4 / 3 / 2 / 1 / F）：平台在 listLearningOverview 里直接给了官方的
+  // courseScoreLevel（"Advanced [4]" / "超越 [5]" / "F"）和等级颜色 color，不用另发请求。
+  // 也别自己按分数套阶梯：官方等第和「我的成绩」那个数不保证落在同一档（94.55 官方就是 5）。
+  function xqGrade(level) {
+    const s = String(level || '').trim();
+    if (!s) return '';
+    const m = /\[(\d+)\]/.exec(s);
+    if (m) {
+      const n = Number(m[1]);
+      if (n >= 1 && n <= 5) return String(n);
+      return n === 0 ? 'F' : '';
+    }
+    return /^F$/i.test(s) ? 'F' : '';
+  }
+
+  // 分数左边的小标签：等第文字 + 平台自己的等级色；hover 看完整的等级名
+  function xqGradeEl(row) {
+    const g = xqGrade(row && row.courseScoreLevel);
+    if (!g) return null;
+    const el = xqEl('span', 'yts-xq-grade', g);
+    el.dataset.lv = g;
+    if (row.color) el.style.setProperty('--yts-lv', String(row.color));
+    el.title = String(row.courseScoreLevel).trim();
+    return el;
   }
 
   // 读一个 DER TLV，返回 [内容起点, 内容终点]
@@ -2910,6 +3038,8 @@
       if (me === null) {
         tdMe.appendChild(xqEl('span', 'yts-xq-none', '暂无成绩'));
       } else {
+        const grade = xqGradeEl(r);
+        if (grade) tdMe.appendChild(grade);
         tdMe.appendChild(xqEl('span', 'yts-xq-me', String(r.radarMapScore)));
         if (avg !== null) {
           const d = me - avg;
@@ -2983,7 +3113,7 @@
       host.insertBefore(xq.panel, host.firstChild || null);
     }
     const sig = xq.rows
-      ? JSON.stringify(xq.rows.map((r) => [r.courseId, r.radarMapScore, r.courseAverage, r.medianScore])) +
+      ? JSON.stringify(xq.rows.map((r) => [r.courseId, r.radarMapScore, r.courseAverage, r.medianScore, r.courseScoreLevel])) +
         '|' + Object.keys(xq.open).sort().join(',') + '|' + xq.compVer
       : 'loading';
     if (sig !== xq.sig) {

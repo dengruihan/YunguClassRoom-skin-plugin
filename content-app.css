@@ -2323,6 +2323,31 @@ html.yts-on .yts-xq-me {
   color: var(--yts-text);
 }
 
+/* 成绩等第（5 / 4 / 3 / 2 / 1 / F）：贴在分数左边，颜色用平台自己给的等级色 */
+html.yts-on .yts-xq-grade {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--yts-lv, var(--yts-border-strong));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--yts-lv, var(--yts-text-3)) 14%, transparent);
+  color: var(--yts-lv, var(--yts-text-2));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+/* 平台没给颜色时的兜底：F 用红色（行内给了 --yts-lv 就以平台的为准） */
+html.yts-on .yts-xq-grade[data-lv="F"] {
+  --yts-lv: var(--yts-red);
+}
+
 html.yts-on .yts-xq-delta {
   margin-left: 6px;
   font-size: 11px;
