@@ -933,6 +933,18 @@ html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
   scrollbar-color: var(--yts-border-strong) transparent;
 }
 
+/* 顶栏底边到第一张卡片之间留一口气（原来正好等于顶栏高度，卡片是贴着顶栏的）。
+   这段距离不能加进上面的 padding-top：分组标题的 sticky 是按容器的内容盒算的
+   （top: 0 = 内容盒顶边），padding 一加高，吸顶的标题会跟着被顶下去，卡片就会从
+   顶栏和标题之间那条缝里露出来。所以用一层不参与 sticky 的占位块，滚起来之后
+   吸顶位置和原来一模一样。 */
+html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::before {
+  content: "";
+  display: block;
+  flex: none;
+  height: 14px;
+}
+
 html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar {
   width: 8px;
 }
