@@ -1,11 +1,11 @@
 /*
  * 云谷任务 · 换肤 —— 内容脚本
  * 在 task.yungu.org 的所有 frame 里运行，只对「我的任务」列表（#/task）做这些事：
- *   1. 给未交的任务卡追加一个倒计时标记，并写入紧急度与时间桶
+ *   1. 给每张任务卡追加日期列；未交的再追加倒计时，并写入紧急度与时间桶
  *   2. 在页签下方追加一条工具条：
- *        待完成页签     → 快捷筛选（只作用于当前页）
+ *        待完成页签     → 快捷筛选 + 往后两周的日期条（都只作用于当前页）
  *        已交 / 已归档  → 排序（默认 / 提交时间 / 截止时间 / 发布时间）
- *        右侧常驻       → 深色模式开关、排序后的翻页
+ *        右侧常驻       → 总数、排序后的翻页
  *   3. 按插件开关切换 <html> 上的 yts-on / yts-dark
  * 不改站点原有 DOM 结构，只做追加；样式全部在 content.css。
  *
@@ -65,11 +65,12 @@
 
   const CHIPS = [
     { key: 'all', label: '全部' },
-    { key: 'today', label: '今天' },
-    { key: 'tomorrow', label: '明天' },
     { key: 'week', label: '7 天内' },
     { key: 'overdue', label: '已逾期' },
   ];
+  // 日期条画几天；再往后的合成一格「更晚」。筛选键：d:YYYY-MM-DD 某一天，late 更晚
+  const STRIP_DAYS = 14;
+  const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
   // short：合并下拉被挤窄时占位文字用的短名（见 fitMergeText）
   const SORTS = [
@@ -86,8 +87,6 @@
     sort_deadline: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     sort_publish: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
     filter_all: '<path d="M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
-    filter_today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
-    filter_tomorrow: '<path d="M17 18a5 5 0 0 0-10 0M12 9V2M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42M23 22H1M8 6l4-4 4 4"/>',
     filter_week: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
     filter_overdue: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>',
     dir_up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
@@ -138,60 +137,9 @@
   let emptyEl = null;
   let timer = 0;
 
-  /* ---------- 连续曲率圆角（squircle）token ----------
-   * CSS 的 border-radius 只能画圆弧；连续曲率要用 SVG 遮罩 + 九宫格来画。
-   * 这里按名义半径生成几套 SVG，注入成 CSS 变量，样式表里直接引用：
-   *   --yts-sq-<r>-mask   遮罩（裁出 squircle）
-   *   --yts-sq-<r>-line   浅色发丝边 / -line-d 深色发丝边
-   *   --yts-sq-<r>-fill   阴影层的形状
-   *   --yts-sq-<r>-ring   环形遮罩：把阴影层的内部挖掉，只留落在卡片外面的阴影
-   *                       （洞必须是透明的：mask 走 alpha 通道，画成黑色等于没挖）
-   *   --yts-sq-<r>-s      表面切片宽度（数字），-ss 是阴影层切片宽度
-   */
+  // 连续曲率圆角的贝塞尔系数。页面上的圆角走 CSS 的 corner-shape，这里只给课表导出图片
+  // 的 canvas 用（schedSquircle）
   const SQ_K = { e: 1.528665, a: 1.088493, b: 0.868407, p1: 0.074911, p2: 0.631494, c: 0.169060, d: 0.372824 };
-  const SQ_RADII = [6, 9, 12, 16, 20];
-  const SQ_OUTSET = 24;
-
-  function sqPath(r, w, h, inset) {
-    const E = SQ_K.e * r, A = SQ_K.a * r, B = SQ_K.b * r;
-    const P1 = SQ_K.p1 * r, P2 = SQ_K.p2 * r, C = SQ_K.c * r, D = SQ_K.d * r;
-    const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
-    const f = (n) => +n.toFixed(3);
-    return [
-      'M', f(x0), f(y0 + E),
-      'C', f(x0), f(y0 + A), f(x0), f(y0 + B), f(x0 + P1), f(y0 + P2),
-      'C', f(x0 + C), f(y0 + D), f(x0 + D), f(y0 + C), f(x0 + P2), f(y0 + P1),
-      'C', f(x0 + B), f(y0), f(x0 + A), f(y0), f(x0 + E), f(y0),
-      // 右上：左上角沿 x 镜像过来，方向反过来走（从顶边拐到右边）
-      'L', f(x1 - E), f(y0),
-      'C', f(x1 - A), f(y0), f(x1 - B), f(y0), f(x1 - P2), f(y0 + P1),
-      'C', f(x1 - D), f(y0 + C), f(x1 - C), f(y0 + D), f(x1 - P1), f(y0 + P2),
-      'C', f(x1), f(y0 + B), f(x1), f(y0 + A), f(x1), f(y0 + E),
-      // 右下
-      'L', f(x1), f(y1 - E),
-      'C', f(x1), f(y1 - A), f(x1), f(y1 - B), f(x1 - P1), f(y1 - P2),
-      'C', f(x1 - C), f(y1 - D), f(x1 - D), f(y1 - C), f(x1 - P2), f(y1 - P1),
-      'C', f(x1 - B), f(y1), f(x1 - A), f(y1), f(x1 - E), f(y1),
-      // 左下：右下角沿 x 镜像过来，方向反过来走（从底边拐到左边）
-      'L', f(x0 + E), f(y1),
-      'C', f(x0 + A), f(y1), f(x0 + B), f(y1), f(x0 + P2), f(y1 - P1),
-      'C', f(x0 + D), f(y1 - C), f(x0 + C), f(y1 - D), f(x0 + P1), f(y1 - P2),
-      'C', f(x0), f(y1 - B), f(x0), f(y1 - A), f(x0), f(y1 - E),
-      'Z'
-    ].join(' ');
-  }
-
-  function sqSlice(r) {
-    return Math.ceil(SQ_K.e * r) + 2;
-  }
-
-  function sqUrl(svg) {
-    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
-  }
-
-  function sqSvg(size, inner) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' + inner + '</svg>';
-  }
 
   // 阻尼弹簧的位移曲线，采样成 linear()：给滑块和卡片重排用
   function springEasing(duration, stiffness, damping, steps) {
@@ -212,33 +160,13 @@
   function injectTokens() {
     if (!root || root.__ytsTokens) return;
     root.__ytsTokens = true;
-    const css = [];
     // 浏览器不支持 linear() 时退回一条带轻微回弹的贝塞尔
     const spring = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('transition-timing-function', 'linear(0, 1)')
-      ? springEasing(0.46, 300, 26, 24)
+      ? springEasing(0.42, 340, 32, 24)
       : 'cubic-bezier(0.34, 1.36, 0.64, 1)';
-    css.push('--yts-spring:' + spring);
-    SQ_RADII.forEach((r) => {
-      const s = sqSlice(r);
-      const size = s * 2 + 16;
-      const d0 = sqPath(r, size, size, 0);
-      const d1 = sqPath(r, size, size, 0.5);
-      const ss = SQ_OUTSET + s;
-      const sSize = ss * 2 + 16;
-      const dA = sqPath(r, sSize, sSize, SQ_OUTSET);
-      css.push(
-        '--yts-sq-' + r + '-s:' + s,
-        '--yts-sq-' + r + '-ss:' + ss,
-        '--yts-sq-' + r + '-mask:' + sqUrl(sqSvg(size, '<path d="' + d0 + '" fill="#fff"/>')),
-        '--yts-sq-' + r + '-line:' + sqUrl(sqSvg(size, '<path d="' + d1 + '" fill="none" stroke="rgba(55,53,47,.14)" stroke-width="1"/>')),
-        '--yts-sq-' + r + '-line-d:' + sqUrl(sqSvg(size, '<path d="' + d1 + '" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="1"/>')),
-        '--yts-sq-' + r + '-fill:' + sqUrl(sqSvg(sSize, '<path d="' + dA + '" fill="#0f0f0f"/>')),
-        '--yts-sq-' + r + '-ring:' + sqUrl(sqSvg(sSize, '<path fill-rule="evenodd" fill="#fff" d="M0 0H' + sSize + 'V' + sSize + 'H0Z ' + dA + '"/>'))
-      );
-    });
     const st = doc.createElement('style');
     st.id = 'yts-tokens';
-    st.textContent = 'html.yts-on{' + css.join(';') + '}';
+    st.textContent = 'html.yts-on{--yts-spring:' + spring + '}';
     (doc.head || doc.documentElement).appendChild(st);
   }
 
@@ -642,13 +570,22 @@
     return { label: label, level: level };
   }
 
-  // 「今天 / 明天 / 7 天内」按显示时区划天，和卡片上写的截止时间对得上
+  // 「7 天内」按显示时区划天，和卡片上写的截止时间对得上
   function bucket(ts, now) {
     if (ts < now) return 'overdue';
-    if (ts < dayStart(now, 1)) return 'today';
-    if (ts < dayStart(now, 2)) return 'tomorrow';
     if (ts < dayStart(now, 8)) return 'week';
     return 'later';
+  }
+
+  // 显示时区下的日期键（YYYY-MM-DD），日期列和日期条都用它对
+  function dayKey(ts) {
+    const p = tzParts(ts);
+    return p.y + '-' + pad(p.mo) + '-' + pad(p.d);
+  }
+
+  function weekday(ts) {
+    const p = tzParts(ts);
+    return WEEK[new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay()];
   }
 
   function setData(el, name, value) {
@@ -811,9 +748,46 @@
     }
   }
 
+  /* ---------- 日期列 ---------- */
+  // 每条任务最左边写截止那天：几号 + 月份星期。隔了半年以上的写年份，星期已经没意义了。
+  function renderDate(card, ts, now) {
+    let el = card.querySelector('.yts-date');
+    if (ts === null) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = doc.createElement('span');
+      el.className = 'yts-date';
+      el.appendChild(doc.createElement('b'));
+      el.appendChild(doc.createElement('small'));
+      card.appendChild(el);
+    }
+    const p = tzParts(ts);
+    setText(el.firstChild, String(p.d));
+    setText(el.lastChild, Math.abs(ts - now) < 180 * DAY ? p.mo + '月 ' + weekday(ts) : p.y + '/' + p.mo);
+  }
+
+  // 同一天的几条挨在一起时，日期只在第一条写（像日程本那样）。
+  // 被筛掉的不算：第一条藏起来了，日期要顺到下一条。
+  function markSameDay() {
+    let prev = '';
+    let group = null;
+    doc.querySelectorAll(CARD).forEach((box) => {
+      if (box.classList.contains('yts-hidden') || box.classList.contains('yts-flip-out')) return;
+      const g = box.closest(GROUP);
+      const day = box.dataset.ytsDay || '';
+      if (day && day === prev && g === group) setData(box, 'ytsSame', '1');
+      else if (box.dataset.ytsSame) delete box.dataset.ytsSame;
+      prev = day;
+      group = g;
+    });
+  }
+
   /* ---------- 倒计时标记 ---------- */
   function enhance() {
     const now = Date.now();
+    const todo = isTodoTab();
     let index = 0;
     doc.querySelectorAll(CARD).forEach((box) => {
       const card = box.querySelector('[class*="studentCard___"]');
@@ -834,6 +808,14 @@
       const raw = deadEl ? deadlineRaw(deadEl) : '';
       const ts = parseDeadline(raw);
       if (deadEl && ts !== null) renderDeadline(deadEl, raw, ts);
+      renderDate(card, ts, now);
+      if (ts !== null) setData(box, 'ytsDay', dayKey(ts));
+      else if (box.dataset.ytsDay) delete box.dataset.ytsDay;
+      // 「待完成」里的「未交」不用每条都写
+      if (statusEl) {
+        const plain = todo && /^(未交|to submit|not submitted)$/i.test(status);
+        if (plain !== statusEl.hasAttribute('data-yts-plain')) statusEl.toggleAttribute('data-yts-plain', plain);
+      }
       const pending = ts !== null && !DONE.test(status);
       let chip = card.querySelector('.yts-due');
 
@@ -852,6 +834,105 @@
       setText(chip, info.label);
       setData(box, 'ytsLevel', info.level);
       setData(box, 'ytsBucket', bucket(ts, now));
+    });
+    if (!todo) markSameDay(); // 待完成页签在筛选之后再算（applyFilter）
+  }
+
+  /* ---------- 两周条 ---------- */
+  // 往后 14 天每天一格，格子里的点是那天要交几项；点一格只看那一天，再点一次看全部。
+  let strip = null;
+
+  function ensureStrip() {
+    const show = isTodoTab();
+    if (!strip || !strip.isConnected) {
+      strip = doc.createElement('div');
+      strip.className = 'yts-strip';
+      strip.hidden = true;
+      const box = doc.createElement('div');
+      box.className = 'yts-strip-in';
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', '按截止日期查看');
+      box.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('.yts-day') : null;
+        if (!b || (b.dataset.n === '0' && b.getAttribute('aria-pressed') !== 'true')) return;
+        state.filter = state.filter === b.dataset.key ? 'all' : b.dataset.key;
+        applyFilter();
+      });
+      strip.appendChild(box);
+      doc.body.appendChild(strip);
+    }
+    if (strip.hidden !== !show) strip.hidden = !show;
+  }
+
+  // list：[{ day, level }]，当前课程下还没到期的任务
+  function renderStrip(list) {
+    if (!strip || strip.hidden) return;
+    const box = strip.firstChild;
+    const now = Date.now();
+    const cells = [];
+    for (let i = 0; i < STRIP_DAYS; i++) {
+      // 取当天正午，夏令时切换那天也不会跨到隔壁
+      const ts = dayStart(now, i) + DAY / 2;
+      const p = tzParts(ts);
+      cells.push({ key: 'd:' + dayKey(ts), top: i === 0 ? '今天' : i === 1 ? '明天' : weekday(ts), num: p.d === 1 ? p.mo + '/1' : String(p.d), full: p.mo + '月' + p.d + '日 ' + weekday(ts), items: [] });
+    }
+    const last = cells[STRIP_DAYS - 1].key.slice(2);
+    const late = { key: 'late', top: '更晚', num: '', full: '两周以后', items: [] };
+    list.forEach((t) => {
+      const c = cells.find((x) => x.key === 'd:' + t.day);
+      if (c) c.items.push(t);
+      else if (t.day > last) late.items.push(t);
+    });
+    late.num = String(late.items.length);
+    cells.push(late);
+    // 选中的那天已经不在条上了（跨了零点）：回到全部
+    if (/^d:/.test(state.filter) && !cells.some((c) => c.key === state.filter)) {
+      state.filter = 'all';
+      schedule();
+    }
+    const sig = cells.map((c) => c.key).join('|');
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.textContent = '';
+      cells.forEach((c, i) => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'yts-day' + (i === 0 ? ' is-today' : '') + (c.key === 'late' ? ' is-late' : '');
+        b.dataset.key = c.key;
+        ['yts-day-w', 'yts-day-n', 'yts-day-d'].forEach((cls) => {
+          const s = doc.createElement('span');
+          s.className = cls;
+          b.appendChild(s);
+        });
+        box.appendChild(b);
+      });
+    }
+    const ORDER = ['critical', 'soon', 'week', 'later'];
+    cells.forEach((c, i) => {
+      const b = box.children[i];
+      const n = c.items.length;
+      setText(b.children[0], c.top);
+      setText(b.children[1], c.num);
+      setData(b, 'n', String(n));
+      setData(b, 'level', ORDER.find((l) => c.items.some((t) => t.level === l)) || 'later');
+      const label = c.full + (n ? '，' + n + ' 项' : '，没有任务');
+      if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
+      const on = String(state.filter === c.key);
+      if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on);
+      const off = String(n === 0 && on !== 'true');
+      if (b.getAttribute('aria-disabled') !== off) b.setAttribute('aria-disabled', off);
+      const tab = off === 'true' ? -1 : 0;
+      if (b.tabIndex !== tab) b.tabIndex = tab;
+      const dots = b.children[2];
+      const want = c.key === 'late' ? 0 : Math.min(n, 4);
+      if (dots.childElementCount !== want) {
+        dots.textContent = '';
+        for (let k = 0; k < want; k++) {
+          const dot = doc.createElement('i');
+          if (k === 3) dot.className = 'is-more';
+          dots.appendChild(dot);
+        }
+      }
     });
   }
 
@@ -1440,7 +1521,7 @@
       { label: '方向', items: dirItems },
     ], ['筛选与排序', '筛选排序', '筛选']);
     const f = CHIPS.find((x) => x.key === state.filter);
-    const fLabel = f ? f.label : '';
+    const fLabel = f ? f.label : state.filter === 'late' ? '更晚' : state.filter.slice(7).replace(/^0/, '').replace(/-0?/, '月') + '日';
     syncMerge(parts.mergeFilter.sel, [
       { label: '时间', items: filterItems },
       { label: '课程', items: courseItems },
@@ -1887,6 +1968,7 @@
     if (!head) {
       if (bar) { bar.remove(); bar = null; parts = null; }
       if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+      if (strip) { strip.remove(); strip = null; }
       root.classList.remove('yts-has-bar');
       root.style.setProperty('--yts-bar-h', '0px');
       return;
@@ -1895,11 +1977,23 @@
     if (!emptyEl || !emptyEl.isConnected) {
       emptyEl = doc.createElement('div');
       emptyEl.className = 'yts-empty';
-      emptyEl.textContent = '这个筛选下没有任务';
+      const text = doc.createElement('span');
+      text.textContent = '这个筛选下没有任务';
+      const back = doc.createElement('button');
+      back.type = 'button';
+      back.textContent = '看全部任务';
+      back.addEventListener('click', () => {
+        state.filter = 'all';
+        if (state.course) setCourse('');
+        else applyFilter();
+      });
+      emptyEl.appendChild(text);
+      emptyEl.appendChild(back);
       emptyEl.hidden = true;
       doc.body.appendChild(emptyEl);
     }
     root.classList.add('yts-has-bar');
+    ensureStrip();
     layoutBar();
     fitBar();
     if (!isTodoTab()) {
@@ -1914,8 +2008,9 @@
   function layoutBar() {
     const head = doc.querySelector(HEAD);
     if (!head) return;
-    // 顶栏是固定定位的：把它的高度写回变量，列表容器据此把内容顶下去
-    root.style.setProperty('--yts-head-h', head.offsetHeight + 'px');
+    // 顶栏是固定定位的：把它（加上两周条）的高度写回变量，列表容器据此把内容顶下去
+    const h = head.offsetHeight + (strip && !strip.hidden ? strip.offsetHeight : 0);
+    root.style.setProperty('--yts-head-h', h + 'px');
   }
 
   /* ---------- 窄窗口：工具条逐级折叠（不让位、不折行） ---------- */
@@ -2005,7 +2100,9 @@
     const changed = root.dataset.ytsFilterSig !== undefined && root.dataset.ytsFilterSig !== sig;
     if (changed) flipCapture();
     if (root.dataset.ytsFilter !== key) root.dataset.ytsFilter = key;
-    const counts = { all: 0, today: 0, tomorrow: 0, week: 0, overdue: 0 };
+    const counts = { all: 0, week: 0, overdue: 0 };
+    const days = [];
+    const lastDay = dayKey(dayStart(Date.now(), STRIP_DAYS - 1) + DAY / 2);
     let shown = 0;
     const groups = doc.querySelectorAll(GROUP);
 
@@ -2018,19 +2115,20 @@
       let leaving = 0;
       group.querySelectorAll(CARD).forEach((box) => {
         const b = box.dataset.ytsBucket || 'none';
+        const day = box.dataset.ytsDay || '';
         const courseOk = !state.course || cardCourse(box) === state.course;
         if (courseOk) {
           counts.all += 1;
-          if (b !== 'none') {
-            counts[b] = (counts[b] || 0) + 1;
-            if (b === 'today' || b === 'tomorrow') counts.week += 1; /* week 桶已经由上一行计过，再加会翻倍 */
-          }
+          if (b !== 'none') counts[b] = (counts[b] || 0) + 1;
+          if (b === 'week' || b === 'later') days.push({ day: day, level: box.dataset.ytsLevel });
         }
         const byTime = key === 'all'
           ? true
-          : key === 'week'
-            ? (b === 'today' || b === 'tomorrow' || b === 'week')
-            : b === key;
+          : key === 'late'
+            ? b === 'later' && day > lastDay
+            : /^d:/.test(key)
+              ? (b === 'week' || b === 'later') && day === key.slice(2)
+              : b === key;
         const show = courseOk && byTime;
         const out = box.classList.contains('yts-flip-out');
         if (show) {
@@ -2070,14 +2168,21 @@
         const k = b.dataset.key;
         b.setAttribute('aria-pressed', String(k === key));
         const n = b.querySelector('.yts-chip-n');
+        setData(b, 'n', String(counts[k] || 0));
         rollText(n, String(counts[k] || 0));
       });
       const sum = bar.querySelector('.yts-bar-label');
-      tickText(sum, key === 'all' && !state.course ? '共 ' + counts.all + ' 项' : '显示 ' + shown + ' / ' + counts.all + ' 项');
+      // 平台一页只给 10 项，筛选和日期条都只看得到这一页：多于一页时说清楚
+      const more = platformTotal() > domTotal();
+      tickText(sum, key === 'all' && !state.course
+        ? '共 ' + (more ? platformTotal() + ' 项 · 日期条只算本页' : counts.all + ' 项')
+        : '显示 ' + shown + ' / ' + domTotal() + ' 项');
       // 数量文字变了、筛选变了，合并下拉的文案和档位都要跟着刷新
       renderMerge();
       fitBar();
     }
+    renderStrip(days);
+    markSameDay();
     if (emptyEl) emptyEl.hidden = !((key !== 'all' || state.course) && shown === 0);
     if (root.dataset.ytsFilterSig !== sig) root.dataset.ytsFilterSig = sig;
     if (changed) flipPlay();
@@ -2109,10 +2214,11 @@
       delete el.dataset.ytsShown;
     });
 
-    const dirty = bar || tabInd || doc.querySelector('.yts-due, .yts-bar, .yts-empty, .yts-submit, .yts-hidden, [data-yts-level], [data-yts-count]');
+    const dirty = bar || tabInd || doc.querySelector('.yts-date, .yts-due, .yts-bar, .yts-strip, .yts-empty, .yts-submit, .yts-hidden, [data-yts-level], [data-yts-count]');
     if (!dirty) return;
     if (bar) { bar.remove(); bar = null; parts = null; }
     if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+    if (strip) { strip.remove(); strip = null; }
     if (tabInd) { tabInd.remove(); tabInd = null; }
     flipReset();
     root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-list-anim', 'yts-need-room');
@@ -2123,9 +2229,12 @@
     doc.querySelectorAll('[data-yts-scroll]').forEach((n) => { delete n.dataset.ytsScroll; });
     doc.querySelectorAll('[data-yts-has]').forEach((n) => n.removeAttribute('data-yts-has'));
     state.course = '';
-    doc.querySelectorAll('.yts-due, .yts-submit').forEach((n) => n.remove());
+    doc.querySelectorAll('.yts-date, .yts-due, .yts-submit').forEach((n) => n.remove());
     doc.querySelectorAll('.yts-hidden').forEach((n) => n.classList.remove('yts-hidden'));
-    doc.querySelectorAll('[data-yts-level], [data-yts-bucket]').forEach((n) => {
+    doc.querySelectorAll('[data-yts-plain]').forEach((n) => n.removeAttribute('data-yts-plain'));
+    doc.querySelectorAll('[data-yts-level], [data-yts-bucket], [data-yts-day]').forEach((n) => {
+      delete n.dataset.ytsDay;
+      delete n.dataset.ytsSame;
       delete n.dataset.ytsLevel;
       delete n.dataset.ytsBucket;
     });
@@ -3720,7 +3829,7 @@
     // 标题
     g.textBaseline = 'middle';
     g.textAlign = 'left';
-    g.fillStyle = '#37352f';
+    g.fillStyle = '#161b26';
     g.font = '600 18px ' + FONT;
     g.fillText('课表' + (m.range ? '  ' + m.range : ''), ox, PAD + 12);
 
@@ -3731,7 +3840,7 @@
       g.rect(ox, oy, m.width, m.height);
       g.clip();
       g.globalAlpha = 0.07;
-      g.fillStyle = '#37352f';
+      g.fillStyle = '#161b26';
       g.font = '14px ' + FONT;
       g.translate(ox, oy);
       g.rotate(-Math.PI / 14);
@@ -3748,9 +3857,9 @@
     m.cols.forEach((c) => {
       const x = ox + c.x;
       const y = oy + c.y;
-      g.fillStyle = c.today ? '#eef4ff' : '#f7f7f5';
+      g.fillStyle = c.today ? '#e6edfd' : '#f2f4f8';
       g.fillRect(x, y, c.w, c.h);
-      g.fillStyle = c.today ? '#2383e2' : '#37352f';
+      g.fillStyle = c.today ? '#2b5bd7' : '#161b26';
       g.font = (c.today ? '600 ' : '500 ') + '13px ' + FONT;
       g.textAlign = 'center';
       g.fillText(c.label, x + c.w / 2, y + c.h / 2);
@@ -3758,7 +3867,7 @@
     });
 
     // 列分隔线
-    g.strokeStyle = '#e9e9e7';
+    g.strokeStyle = '#e3e7ef';
     g.lineWidth = 1;
     m.cols.forEach((c) => {
       const x = Math.round(ox + c.x) + 0.5;
@@ -3769,7 +3878,7 @@
     });
 
     // 时间轴
-    g.fillStyle = '#787774';
+    g.fillStyle = '#677084';
     g.font = '12px ' + FONT;
     m.hours.forEach((hr) => { g.fillText(hr.text, ox + hr.x, oy + hr.y + hr.h / 2); });
 
@@ -3782,7 +3891,7 @@
       if (w < 6 || h < 6) return;
       const r = Math.min(6, w / 2, h / (2 * SQ_K.e));
       schedSquircle(g, x, y, w, h, Math.max(1, r));
-      g.fillStyle = ev.bg && !/rgba\(0, 0, 0, 0\)/.test(ev.bg) ? ev.bg : '#f1f1ef';
+      g.fillStyle = ev.bg && !/rgba\(0, 0, 0, 0\)/.test(ev.bg) ? ev.bg : '#f2f4f8';
       g.fill();
       g.strokeStyle = 'rgba(15, 15, 15, 0.14)';
       g.lineWidth = 1;
@@ -3800,7 +3909,7 @@
       let ty = y + 5;
       lines.forEach((ln) => {
         g.font = (ln.bold ? '600 ' : '400 ') + '11.5px ' + FONT;
-        g.fillStyle = ev.fg || '#37352f';
+        g.fillStyle = ev.fg || '#161b26';
         const wrapped = schedWrap(g, ln.t, w - 10);
         for (let i = 0; i < wrapped.length; i++) {
           if (ty + LH > y + h - 2) return;
@@ -4892,30 +5001,27 @@
     }
   }
 
-  /* ---------- 侧栏 / 二级栏：凹槽里的玻璃滑块 ---------- */
-  // 凹槽（.yts-groove）和滑块（.yts-nav-slider）都是插件自己插进去的节点，
-  // 位置跟着「列表的盒子」和「当前选中项的盒子」走；选中项换了，滑块就滑过去。
+  /* ---------- 侧栏 / 二级栏：选中底 ---------- */
+  // 选中底（.yts-nav-slider）是插件自己插进去的节点，位置跟着「当前选中项的盒子」走；
+  // 选中项换了，它就滑过去。
   const sliders = new Map();
   const SLIDERS = [
     {
       host: '[class*="PcParentStudentLayout_primaryNav-"]',
       list: '[class*="PcParentStudentLayout_primaryNavList-"]',
       active: '[class*="PcParentStudentLayout_navButtonActive-"]',
-      tint: '[class*="PcParentStudentLayout_navButtonIcon-"]',
       axis: 'y',
     },
     {
       host: '[class*="PcParentStudentLayout_utilityNav-"]',
       list: '[class*="PcParentStudentLayout_utilityNavList-"]',
       active: '[class*="PcParentStudentLayout_navButtonActive-"]',
-      tint: '[class*="PcParentStudentLayout_navButtonIcon-"]',
       axis: 'y',
     },
     {
       host: '[class*="PcParentStudentLayout_secondaryBarInner-"]',
       list: '[class*="PcParentStudentLayout_secondaryMenuList-"]',
       active: '[class*="PcParentStudentLayout_secondaryMenuItemActive-"]',
-      tint: '[class*="PcParentStudentLayout_secondaryMenuSvgIcon-"], [class*="PcParentStudentLayout_secondaryMenuDot-"]',
       axis: 'x',
     },
   ];
@@ -4937,48 +5043,19 @@
     el.style.transform = 'translate(' + b.x + 'px,' + b.y + 'px)';
   }
 
-  // 滑块带一点当前板块的颜色：图标是整块底色（蓝 / 灰点）就用底色，否则用图标字色
-  function tintOf(act, sel) {
-    const el = act.querySelector(sel);
-    if (!el) return '';
-    const cs = getComputedStyle(el);
-    const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor || '');
-    if (m) {
-      const p = m[1].split(',').map((v) => parseFloat(v));
-      if (p.length >= 3 && (p.length < 4 || p[3] > 0.2)) return cs.backgroundColor;
-    }
-    return cs.color || '';
-  }
-
   function syncSlider(cfg) {
     const host = doc.querySelector(cfg.host);
     if (!host) return;
     const list = host.querySelector(cfg.list);
     if (!list) return;
     let rec = sliders.get(host);
-    if (!rec || !rec.slider.isConnected || !rec.groove.isConnected) {
-      const groove = doc.createElement('div');
-      groove.className = 'yts-groove';
-      groove.setAttribute('aria-hidden', 'true');
+    if (!rec || !rec.slider.isConnected) {
       const slider = doc.createElement('div');
       slider.className = 'yts-nav-slider is-init';
       slider.setAttribute('aria-hidden', 'true');
-      slider.dataset.axis = cfg.axis;
-      host.insertBefore(groove, host.firstChild);
       host.appendChild(slider);
-      rec = { slider: slider, groove: groove, key: '', sig: '', box: '', ready: false, timer: 0 };
+      rec = { slider: slider, key: '', sig: '', box: '', ready: false, timer: 0 };
       sliders.set(host, rec);
-      if (!host.dataset.ytsPress) {
-        host.dataset.ytsPress = '1';
-        host.addEventListener('pointerdown', (e) => {
-          const b = e.target && e.target.closest ? e.target.closest('button') : null;
-          const r = sliders.get(host);
-          if (b && list.contains(b) && r) r.slider.classList.add('is-press');
-        });
-        const up = () => { const r = sliders.get(host); if (r) r.slider.classList.remove('is-press'); };
-        window.addEventListener('pointerup', up, true);
-        host.addEventListener('pointerleave', up);
-      }
     }
     if (cfg.axis === 'x') {
       const barEl = doc.querySelector('[class*="PcParentStudentLayout_secondaryBar-"]');
@@ -4987,7 +5064,6 @@
         restartAnim(barEl, 'yts-bar-in');
       }
     }
-    placeBox(rec.groove, boxOf(host, list));
     const buttons = list.querySelectorAll('button');
     const act = list.querySelector(cfg.active);
     const sig = Array.prototype.map.call(buttons, (b) => (b.textContent || '').trim()).join('|');
@@ -4996,7 +5072,7 @@
     if (!act || !act.getClientRects().length) {
       rec.key = '';
       rec.box = '';
-      rec.slider.classList.remove('is-in', 'is-moving', 'is-press');
+      rec.slider.classList.remove('is-in');
       return;
     }
     const key = Array.prototype.indexOf.call(buttons, act) + ':' + (act.textContent || '').trim();
@@ -5007,7 +5083,6 @@
         // 选中项没换，但它的盒子变了（窗口缩放 / 侧栏变宽 / 条目被压矮）：原地重排，不播滑动
         rec.box = boxKey;
         rec.slider.classList.add('is-init');
-        rec.slider.classList.remove('is-moving');
         placeBox(rec.slider, box);
         clearTimeout(rec.timer);
         const s = rec.slider;
@@ -5015,8 +5090,6 @@
       }
       return;
     }
-    const tint = tintOf(act, cfg.tint);
-    if (tint) rec.slider.style.setProperty('--yts-nav-color', tint);
     const first = !rec.ready || swapped;
     rec.key = key;
     rec.box = boxKey;
@@ -5025,15 +5098,13 @@
     if (first) {
       // 第一次出现 / 整组菜单换掉了：原地淡入，不滑
       rec.slider.classList.add('is-init');
-      rec.slider.classList.remove('is-moving', 'is-in');
+      rec.slider.classList.remove('is-in');
       const show = () => { rec.slider.classList.remove('is-init'); rec.slider.classList.add('is-in'); };
       requestAnimationFrame(() => requestAnimationFrame(show));
       setTimeout(show, 140);
     } else {
       rec.slider.classList.remove('is-init');
-      rec.slider.classList.add('is-in', 'is-moving');
-      clearTimeout(rec.timer);
-      rec.timer = setTimeout(() => rec.slider.classList.remove('is-moving'), 520);
+      rec.slider.classList.add('is-in');
     }
     if (swapped) restartAnim(list, 'yts-swap-in');
   }

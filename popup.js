@@ -39,12 +39,14 @@
 
   function render() {
     enabled.checked = !!current.enabled;
+    document.body.classList.toggle('is-off', !current.enabled);
+    document.getElementById('stateHint').textContent = current.enabled ? '已启用' : '已关闭，云谷课堂是原样';
     document.querySelectorAll('#themeSeg button').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.v === current.theme));
     });
     document.documentElement.dataset.theme = effectiveDark(current.theme) ? 'dark' : 'light';
     hint.textContent = current.theme === 'system'
-      ? '系统现在是' + (mq.matches ? '深色' : '浅色') + '，跟着系统走'
+      ? '系统现在是' + (mq.matches ? '深色' : '浅色') + '，跟着它变'
       : '已固定为' + (current.theme === 'dark' ? '深色' : '浅色');
   }
 
@@ -70,6 +72,7 @@
   enabled.addEventListener('change', () => {
     current.enabled = enabled.checked;
     save();
+    render();
   });
 
   document.getElementById('themeSeg').addEventListener('click', (e) => {
@@ -82,6 +85,10 @@
 
   document.getElementById('openOptions').addEventListener('click', () => {
     chrome.runtime.openOptionsPage();
+  });
+
+  document.getElementById('openSite').addEventListener('click', () => {
+    chrome.tabs.create({ url: 'https://task.yungu.org/' });
   });
 
   if (mq.addEventListener) mq.addEventListener('change', render);

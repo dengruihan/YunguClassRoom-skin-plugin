@@ -1,0 +1,214 @@
+/* 弹窗和设置页共用：颜色、开关、分段按钮、外观选择。颜色和 content.css 的 --yts-* 是同一套 */
+:root {
+  color-scheme: light;
+  --bg: #f2f4f8;
+  --surface: #ffffff;
+  --hover: rgba(24, 39, 75, 0.05);
+  --press: rgba(24, 39, 75, 0.09);
+  --border: rgba(24, 39, 75, 0.1);
+  --border-strong: rgba(24, 39, 75, 0.2);
+  --text: #161b26;
+  --text-2: #4d5669;
+  --text-3: #677084;
+  --accent: #2b5bd7;
+  --accent-fill: #2b5bd7;
+  --accent-soft: #e6edfd;
+  --green: #0b7a55;
+  --green-soft: #e0f3eb;
+  --red: #c62f35;
+  --red-soft: #fce9e9;
+  --shadow-lg: 0 12px 32px rgba(24, 39, 75, 0.16);
+  --track: #c3cad8;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1218;
+  --surface: #171b23;
+  --hover: rgba(203, 216, 255, 0.06);
+  --press: rgba(203, 216, 255, 0.11);
+  --border: rgba(203, 216, 255, 0.1);
+  --border-strong: rgba(203, 216, 255, 0.2);
+  --text: #e9ecf3;
+  --text-2: #adb5c5;
+  --text-3: #8a93a6;
+  --accent: #8fb0ff;
+  --accent-fill: #3a68e0;
+  --accent-soft: rgba(110, 152, 255, 0.17);
+  --green: #5fcf9f;
+  --green-soft: rgba(95, 207, 159, 0.14);
+  --red: #ff8f8f;
+  --red-soft: rgba(255, 107, 107, 0.16);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --track: #434c5e;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- 开关 ---------- */
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--track);
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.switch:checked { background: var(--accent-fill); }
+.switch:checked::after { transform: translateX(16px); }
+
+/* ---------- 分段按钮 ---------- */
+.seg {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  corner-shape: squircle;
+  background: var(--bg);
+}
+
+.seg button {
+  border: 0;
+  border-radius: 8px;
+  corner-shape: squircle;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+  padding: 4px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg button:hover { color: var(--text); }
+
+.seg button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.seg.busy { opacity: 0.5; pointer-events: none; }
+
+/* ---------- 按钮 ---------- */
+.btn {
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  corner-shape: squircle;
+  background: var(--press);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn:hover { background: var(--border-strong); }
+.btn.primary { background: var(--accent-fill); color: #fff; font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; color: var(--text-2); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+
+/* ---------- 外观选择：直接看缩略图选，不用猜「浅色」长什么样 ---------- */
+.themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.themes button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.themes button[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+
+.thumb {
+  position: relative;
+  display: block;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  corner-shape: squircle;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  corner-shape: inherit;
+  border: 1px solid var(--border-strong);
+}
+
+.themes button:hover .thumb::after { border-color: var(--text-3); }
+.themes button[aria-pressed="true"] .thumb::after { border: 2px solid var(--accent); }
+
+/* 一张迷你的任务列表：左边侧栏，右边三行，第一行是逾期的红 */
+.thumb i {
+  position: absolute;
+  inset: 0;
+  --s: #fff; --b: #e4e8f0; --l: #c3cad8; --r: #c62f35; --a: #2b5bd7;
+  background:
+    linear-gradient(var(--a) 0 0) 6px 17px / 8px 6px no-repeat,
+    linear-gradient(var(--l) 0 0) 6px 8px / 8px 4px no-repeat,
+    linear-gradient(var(--l) 0 0) 6px 28px / 8px 4px no-repeat,
+    linear-gradient(var(--r) 0 0) 28px 12px / 6px 6px no-repeat,
+    linear-gradient(var(--l) 0 0) 40px 13px / 34px 4px no-repeat,
+    linear-gradient(var(--l) 0 0) 28px 26px / 6px 6px no-repeat,
+    linear-gradient(var(--l) 0 0) 40px 27px / 26px 4px no-repeat,
+    linear-gradient(var(--l) 0 0) 28px 40px / 6px 6px no-repeat,
+    linear-gradient(var(--l) 0 0) 40px 41px / 30px 4px no-repeat,
+    linear-gradient(90deg, var(--b) 20px, var(--s) 20px);
+}
+
+.thumb i.d { --s: #171b23; --b: #0a0d12; --l: #434c5e; --r: #ff8f8f; --a: #8fb0ff; }
+.thumb i.half { clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

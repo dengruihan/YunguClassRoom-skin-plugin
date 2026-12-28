@@ -10,25 +10,27 @@
  *   yts-route-insights  当前路由是 #/taskDetail（任务统计）
  *   yts-route-detail    当前页面是 /classroom/student/tasks/<id>（任务详情）
  *   yts-dark        深色模式
- *   data-yts-view   列表视图：card（卡片）/ row（表格行）
  *
  * 站点的类名带 CSS Modules 哈希后缀（studentCard___qFY2F），每次发版都会变，
  * 所以一律用 [class*="xxx___"] 前缀匹配，不写死后缀。
  *
- * 圆角一律走「连续曲率」（squircle）：CSS 的 border-radius 只能画圆弧，
- * 连续曲率要用 SVG 遮罩 + 九宫格来画。这些 SVG 由 content.js 的 injectTokens()
- * 按名义半径生成并注入成 CSS 变量（--yts-sq-<r>-*），这里只负责引用。
- * 用法：--yts-m12 是遮罩，--yts-l12 是发丝边，--yts-s12 是切片宽度（数字）。
+ * 设计约定（v3）：
+ *   1. 颜色只用来表达「急不急」和「现在在哪」。红 = 逾期，橙 = 24 小时内，
+ *      琥珀 = 3 天内，绿 = 已完成，蓝 = 当前位置 / 可点。其余一律是带一点蓝的灰阶。
+ *   2. 层次靠底色和 1px 细线，不靠模糊、内阴影和渐变。只有真正浮在上面的东西
+ *      （菜单、提示、弹窗）才有投影。
+ *   3. 圆角走 corner-shape: squircle（连续曲率）；老一点的浏览器退回普通圆角。
  */
 
 /* ---------- 关闭状态：追加的节点一律不显示 ---------- */
+.yts-date,
 .yts-due,
 .yts-submit,
 .yts-bar,
+.yts-strip,
 .yts-empty,
 .yts-fab,
 .yts-tab-ind,
-.yts-groove,
 .yts-nav-slider,
 .yts-chip-ind,
 .yts-progress {
@@ -37,731 +39,1259 @@
 
 /* ---------- 设计变量 ---------- */
 html.yts-on {
-  --yts-bg: #f6f6f4;
+  --yts-bg: #f2f4f8;
   --yts-surface: #ffffff;
-  --yts-glass: rgba(255, 255, 255, 0.62);
-  --yts-glass-strong: rgba(255, 255, 255, 0.8);
-  --yts-hover: rgba(55, 53, 47, 0.055);
-  --yts-border: rgba(55, 53, 47, 0.09);
-  --yts-border-strong: rgba(55, 53, 47, 0.18);
-  --yts-text: #37352f;
-  --yts-text-2: rgba(55, 53, 47, 0.66);
-  --yts-text-3: rgba(55, 53, 47, 0.42);
-  --yts-accent: #2383e2;
-  --yts-accent-soft: rgba(35, 131, 226, 0.1);
-  --yts-green: #0f7b6c;
-  --yts-green-soft: rgba(15, 123, 108, 0.1);
-  --yts-red: #e5484d;
-  --yts-red-soft: rgba(229, 72, 77, 0.1);
-  --yts-orange: #f76b15;
-  --yts-orange-soft: rgba(247, 107, 21, 0.1);
-  --yts-amber: #b7791f;
-  --yts-amber-soft: rgba(217, 155, 38, 0.16);
-  --yts-shadow: 0 1px 2px rgba(15, 15, 15, 0.04);
-  --yts-shadow-hover: 0 6px 18px rgba(15, 15, 15, 0.07);
-  --yts-radius: 10px;
+  --yts-raised: #ffffff;
+  --yts-hover: rgba(24, 39, 75, 0.05);
+  --yts-press: rgba(24, 39, 75, 0.09);
+  --yts-border: rgba(24, 39, 75, 0.1);
+  --yts-border-strong: rgba(24, 39, 75, 0.2);
+  --yts-text: #161b26;
+  --yts-text-2: #4d5669;
+  --yts-text-3: #677084;
+  --yts-accent: #2b5bd7;
+  --yts-accent-fill: #2b5bd7;
+  --yts-accent-soft: #e6edfd;
+  --yts-green: #0b7a55;
+  --yts-green-soft: #e0f3eb;
+  --yts-red: #c62f35;
+  --yts-red-soft: #fce9e9;
+  --yts-orange: #b34a0c;
+  --yts-orange-soft: #fdecdf;
+  --yts-amber: #855d00;
+  --yts-amber-soft: #fbf1d3;
+  --yts-shadow: none;
+  --yts-shadow-hover: 0 2px 8px rgba(24, 39, 75, 0.08);
+  --yts-shade: 0 12px 32px rgba(24, 39, 75, 0.16);
+  --yts-radius: 14px;
   --yts-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Noto Sans SC", "Microsoft YaHei", sans-serif;
 
-  /* 玻璃 */
-  --yts-blur: blur(18px) saturate(180%);
-  --yts-blur-strong: blur(26px) saturate(190%);
-  --yts-shade: 0 10px 22px rgba(15, 15, 15, 0.14);
-
-  /* 连续曲率：每档半径一组变量（SVG 由 content.js 注入） */
-  --yts-s6: var(--yts-sq-6-s);  --yts-m6: var(--yts-sq-6-mask);  --yts-l6: var(--yts-sq-6-line);  --yts-f6: var(--yts-sq-6-fill);  --yts-g6: var(--yts-sq-6-ring);  --yts-ss6: var(--yts-sq-6-ss);
-  --yts-s9: var(--yts-sq-9-s);  --yts-m9: var(--yts-sq-9-mask);  --yts-l9: var(--yts-sq-9-line);  --yts-f9: var(--yts-sq-9-fill);  --yts-g9: var(--yts-sq-9-ring);  --yts-ss9: var(--yts-sq-9-ss);
-  --yts-s12: var(--yts-sq-12-s); --yts-m12: var(--yts-sq-12-mask); --yts-l12: var(--yts-sq-12-line); --yts-f12: var(--yts-sq-12-fill); --yts-g12: var(--yts-sq-12-ring); --yts-ss12: var(--yts-sq-12-ss);
-  --yts-s16: var(--yts-sq-16-s); --yts-m16: var(--yts-sq-16-mask); --yts-l16: var(--yts-sq-16-line); --yts-f16: var(--yts-sq-16-fill); --yts-g16: var(--yts-sq-16-ring); --yts-ss16: var(--yts-sq-16-ss);
-  --yts-s20: var(--yts-sq-20-s); --yts-m20: var(--yts-sq-20-mask); --yts-l20: var(--yts-sq-20-line); --yts-f20: var(--yts-sq-20-fill); --yts-g20: var(--yts-sq-20-ring); --yts-ss20: var(--yts-sq-20-ss);
-
-  /* 缓动 */
+  /* 缓动 / 时长。弹簧曲线 --yts-spring 由 content.js 注入（不支持 linear() 时用这里的兜底） */
   --yts-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --yts-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-
-  /* 动效：时长 / 缓动。弹簧曲线 --yts-spring 由 content.js 注入（不支持 linear() 时用这里的兜底） */
-  --yts-d-micro: 140ms;
+  --yts-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --yts-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
   --yts-d-sec: 240ms;
   --yts-d-out: 150ms;
   --yts-d-in: 320ms;
-  --yts-d-slide: 460ms;
-  --yts-ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --yts-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --yts-d-slide: 420ms;
 }
 
 html.yts-on.yts-dark {
-  --yts-bg: #171717;
-  --yts-surface: #202020;
-  --yts-glass: rgba(32, 32, 32, 0.62);
-  --yts-glass-strong: rgba(30, 30, 30, 0.82);
-  --yts-hover: rgba(255, 255, 255, 0.06);
-  --yts-border: rgba(255, 255, 255, 0.094);
-  --yts-border-strong: rgba(255, 255, 255, 0.18);
-  --yts-text: rgba(255, 255, 255, 0.92);
-  --yts-text-2: rgba(255, 255, 255, 0.62);
-  --yts-text-3: rgba(255, 255, 255, 0.4);
-  --yts-accent: #6aa9e9;
-  --yts-accent-soft: rgba(106, 169, 233, 0.16);
-  --yts-green: #4dab9a;
-  --yts-green-soft: rgba(77, 171, 154, 0.16);
-  --yts-red: #ff6b6f;
-  --yts-red-soft: rgba(255, 107, 111, 0.16);
-  --yts-orange: #ff9d5c;
-  --yts-orange-soft: rgba(255, 157, 92, 0.16);
-  --yts-amber: #f5c451;
-  --yts-amber-soft: rgba(245, 196, 81, 0.16);
-  --yts-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --yts-shadow-hover: 0 6px 18px rgba(0, 0, 0, 0.45);
-  --yts-shade: 0 12px 26px rgba(0, 0, 0, 0.5);
-
-  --yts-l6: var(--yts-sq-6-line-d);
-  --yts-l9: var(--yts-sq-9-line-d);
-  --yts-l12: var(--yts-sq-12-line-d);
-  --yts-l16: var(--yts-sq-16-line-d);
-  --yts-l20: var(--yts-sq-20-line-d);
+  --yts-bg: #0f1218;
+  --yts-surface: #171b23;
+  --yts-raised: #222833;
+  --yts-hover: rgba(203, 216, 255, 0.06);
+  --yts-press: rgba(203, 216, 255, 0.11);
+  --yts-border: rgba(203, 216, 255, 0.1);
+  --yts-border-strong: rgba(203, 216, 255, 0.2);
+  --yts-text: #e9ecf3;
+  --yts-text-2: #adb5c5;
+  --yts-text-3: #8a93a6;
+  --yts-accent: #8fb0ff;
+  --yts-accent-fill: #3a68e0;
+  --yts-accent-soft: rgba(110, 152, 255, 0.17);
+  --yts-green: #5fcf9f;
+  --yts-green-soft: rgba(95, 207, 159, 0.14);
+  --yts-red: #ff8f8f;
+  --yts-red-soft: rgba(255, 107, 107, 0.16);
+  --yts-orange: #ffab73;
+  --yts-orange-soft: rgba(255, 157, 92, 0.15);
+  --yts-amber: #ecc665;
+  --yts-amber-soft: rgba(236, 198, 101, 0.14);
+  --yts-shadow-hover: 0 2px 10px rgba(0, 0, 0, 0.4);
+  --yts-shade: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
-
-/* =====================================================================
- * 连续曲率玻璃表面
- * ---------------------------------------------------------------------
- * ::after 画表面（遮罩裁形 + backdrop-filter + 发丝边）
- * ::before 画阴影（border-image 画出 squircle，再用 drop-shadow 投影，
- *          最后用环形遮罩把内部挖掉，只留下落在卡片外面的阴影）
- * 元素自身要 transparent + isolation: isolate，伪元素用 z-index: -1 垫底。
- * ===================================================================== */
 
 /* =====================================================================
  * 任务列表（iframe 内 #/task）
+ * ---------------------------------------------------------------------
+ * 学生打开这一页只问一件事：接下来哪天要交什么。所以日期是整页的骨架：
+ *   顶栏    页签 + 筛选 / 排序
+ *   两周条  往后 14 天每天几项，点哪天看哪天（只在「待完成」出现）
+ *   列表    最左一列是日期，同一天只写一次；右边是还剩多久
  * ===================================================================== */
-
-/* ---------- 页面底色：加一层很淡的色雾，玻璃才有东西可以折射 ---------- */
 html.yts-frame.yts-on.yts-route-task {
-  background:
-    radial-gradient(900px 520px at 6% -8%, rgba(35, 131, 226, 0.1), transparent 62%),
-    radial-gradient(760px 480px at 98% -6%, rgba(247, 107, 21, 0.08), transparent 60%),
-    radial-gradient(820px 560px at 72% 108%, rgba(15, 123, 108, 0.08), transparent 62%),
-    var(--yts-bg) !important;
+  /* 内容最宽 1080，再宽标题和倒计时就离太远，眼睛要横着找 */
+  --yts-gutter: max(24px, calc((100vw - 1080px) / 2));
+  background: var(--yts-surface) !important;
   color: var(--yts-text) !important;
   font-family: var(--yts-font) !important;
   -webkit-font-smoothing: antialiased;
+
+  body,
+  [class*="task___"],
+  [class*="PCTaskBox___"],
+  .ant-layout,
+  .ant-layout-content,
+  [class*="taskContent___"] {
+    background: transparent !important;
+    color: var(--yts-text) !important;
+    font-family: var(--yts-font) !important;
+  }
+
+  button:focus-visible,
+  select:focus-visible,
+  li:focus-visible {
+    outline: 2px solid var(--yts-accent);
+    outline-offset: 2px;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  [class*="taskHead___"] {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    display: flex !important;
+    align-items: center;
+    gap: 20px;
+    height: 60px !important;
+    padding: 0 var(--yts-gutter) !important;
+    background: var(--yts-surface) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* 页签：大一号的文字，当前页签下面一道短线 */
+  [class*="tabbar___"] {
+    position: relative;
+    display: inline-flex !important;
+    align-items: stretch;
+    gap: 22px;
+    flex: none;
+    height: 60px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible;
+  }
+
+  [class*="tabbar___"] li {
+    display: flex !important;
+    align-items: center;
+    height: 60px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--yts-text-3) !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    cursor: pointer;
+    transition: color 0.16s ease;
+  }
+
+  [class*="tabbar___"] li:hover,
+  [class*="tabbar___"] li[class*="active___"] {
+    color: var(--yts-text) !important;
+  }
+
+  /* 滑动的短线（JS 量位置，CSS 只管长相和过渡） */
+  .yts-tab-ind {
+    display: block !important;
+    position: absolute;
+    bottom: 10px;
+    left: 0;
+    width: 48px;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--yts-accent);
+    transition: transform var(--yts-d-slide) var(--yts-spring), width var(--yts-d-slide) var(--yts-spring);
+  }
+
+  /* 平台自带的筛选（全部/延迟、课程下拉、排序下拉）隐藏：统一用插件自己那套 */
+  [class*="rightOperarea___"] .ant-radio-group,
+  [class*="rightOperarea___"] [class*="selectStyle___"],
+  [class*="rightOperarea___"] [class*="sortRule___"] > .ant-radio-group {
+    display: none !important;
+  }
+
+  [class*="rightOperarea___"],
+  [class*="rightOperarea___"] > div,
+  [class*="searchMain___"] {
+    display: flex !important;
+    align-items: center;
+    gap: 10px;
+    height: auto !important;
+    margin-left: auto;
+  }
+
+  /* 待完成页签里这块是空的，不要让它白占一段间距 */
+  [class*="rightOperarea___"]:not(:has([class*="searchMain___"])) {
+    display: none !important;
+  }
+
+  /* 搜索框：底色只画在外层，里面的 input 不再画第二层 */
+  .ant-input-affix-wrapper,
+  .ant-input {
+    height: 34px !important;
+    padding: 0 12px !important;
+    background: var(--yts-hover) !important;
+    border: 1px solid transparent !important;
+    border-radius: 10px !important;
+    corner-shape: squircle;
+    box-shadow: none !important;
+    color: var(--yts-text) !important;
+    font-size: 13px !important;
+    transition: border-color 0.16s ease, background 0.16s ease;
+  }
+
+  .ant-input-affix-wrapper {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ant-input-affix-wrapper:focus-within {
+    background: var(--yts-surface) !important;
+    border-color: var(--yts-accent) !important;
+  }
+
+  [class*="searchMain___"] .ant-input-affix-wrapper {
+    flex: 1 1 auto;
+    width: auto !important;
+    min-width: 140px;
+  }
+
+  .ant-input-affix-wrapper .ant-input,
+  .ant-input-affix-wrapper .ant-input:hover,
+  .ant-input-affix-wrapper .ant-input:focus {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: inherit !important;
+    font-size: inherit !important;
+    line-height: 1.4;
+    outline: none;
+  }
+
+  .ant-input::placeholder,
+  .ant-input-search-icon,
+  .ant-input-group-addon,
+  .ant-input-suffix,
+  [class*="searchIcon___"] {
+    color: var(--yts-text-3) !important;
+  }
+
+  /* ---------- 插件工具条：并进顶栏 ---------- */
+  .yts-bar {
+    display: flex !important;
+    align-items: center;
+    gap: 12px;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 60px;
+  }
+
+  .yts-left,
+  .yts-right,
+  .yts-chips,
+  .yts-sort,
+  .yts-pager {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* 左边这组永远不画到右边去：放不下的部分横向滚，滚动条藏起来。
+     上下留 6px，别把焦点框裁掉。 */
+  .yts-left {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: -6px 0;
+    padding: 6px 3px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .yts-left::-webkit-scrollbar {
+    display: none;
+  }
+
+  .yts-right {
+    flex: 0 0 auto;
+    margin-left: auto;
+    gap: 10px;
+  }
+
+  .yts-chips[hidden],
+  .yts-sort[hidden],
+  .yts-dir[hidden],
+  .yts-pager[hidden],
+  .yts-course-wrap[hidden],
+  .yts-strip[hidden] {
+    display: none !important;
+  }
+
+  .yts-chip,
+  .yts-seg,
+  .yts-dir {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    corner-shape: squircle;
+    background: transparent;
+    color: var(--yts-text-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .yts-chip:hover,
+  .yts-seg:hover,
+  .yts-dir:hover {
+    background: var(--yts-hover);
+    color: var(--yts-text);
+  }
+
+  .yts-chip[aria-pressed="true"],
+  .yts-chip[aria-pressed="true"]:hover {
+    background: transparent;
+    color: var(--yts-accent);
+    font-weight: 600;
+  }
+
+  .yts-seg[aria-pressed="true"] {
+    background: var(--yts-accent-soft);
+    color: var(--yts-accent);
+    font-weight: 600;
+  }
+
+  .yts-chips {
+    position: relative;
+  }
+
+  /* 选中底：会滑过去的一块（位置由 content.js 量） */
+  .yts-chip-ind {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    border-radius: 10px;
+    corner-shape: squircle;
+    background: var(--yts-accent-soft);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--yts-d-slide) var(--yts-spring),
+      width var(--yts-d-slide) var(--yts-spring),
+      opacity 160ms ease;
+  }
+
+  .yts-chip-ind.is-init {
+    transition: none;
+  }
+
+  .yts-chip-ind.is-in {
+    opacity: 1;
+  }
+
+  .yts-chip-n {
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 0 项就不写数字：一排 0 只会干扰找真正有数的那个 */
+  .yts-chip[data-n="0"] .yts-chip-n {
+    display: none;
+  }
+
+  .yts-chip[data-key="overdue"]:not([data-n="0"]) .yts-chip-n {
+    color: var(--yts-red);
+  }
+
+  .yts-bar-label {
+    color: var(--yts-text-3);
+    font-size: 13px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 课程下拉 */
+  .yts-course-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    /* 放不下时先让课程下拉自己收，收到 104px 为止——盒子不能比下拉自己的最小宽度还窄，
+       否则下拉会从盒子里溢出来，压到右边的控件上 */
+    flex: 0 1 auto;
+    min-width: 104px;
+  }
+
+  .yts-course,
+  .yts-merge {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 32px;
+    width: 180px;
+    max-width: 100%;
+    min-width: 104px;
+    margin: 0;
+    padding: 0 26px 0 12px;
+    border: 0;
+    border-radius: 10px;
+    corner-shape: squircle;
+    background: var(--yts-hover);
+    color: var(--yts-text-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-overflow: ellipsis;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .yts-course:hover,
+  .yts-merge:hover {
+    background: var(--yts-press);
+    color: var(--yts-text);
+  }
+
+  .yts-course-wrap::after,
+  .yts-merge-wrap::after {
+    content: "";
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    margin-top: -4px;
+    border-right: 1.5px solid var(--yts-text-3);
+    border-bottom: 1.5px solid var(--yts-text-3);
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
+
+  /* 弹出来的原生列表是系统画的，跟着 color-scheme 走 */
+  .yts-course,
+  .yts-merge {
+    color-scheme: light;
+  }
+
+  &.yts-dark .yts-course,
+  &.yts-dark .yts-merge {
+    color-scheme: dark;
+  }
+
+  .yts-course option,
+  .yts-merge option,
+  .yts-merge optgroup {
+    background: var(--yts-raised);
+    color: var(--yts-text);
+  }
+
+  .yts-sort-label {
+    margin-right: 4px;
+    color: var(--yts-text-3);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .yts-dir {
+    gap: 4px;
+    padding: 0 10px;
+  }
+
+  /* ---------- 窄窗口：工具条逐级折叠（不让位、不折行） ----------
+     档位由 content.js 的 fitBar() 实测「左边这组放不放得下」后挂在工具条上
+     （data-yts-stage，配套的 yts-dir-ico / yts-ico-mode / yts-merged / yts-merged-all 类）：
+     0 全宽 → 1 方向按钮收成图标 → 2 胶囊全部收成图标钮（hover 出提示）
+     → 3 两个控件合成一个下拉 → 4 三个控件合成一个总下拉。
+     数量文字和翻页全程保留；工具条始终一行，实在放不下的部分横向滚动兜底。 */
+  .yts-ico {
+    display: none;
+  }
+
+  .yts-ico > svg,
+  .yts-dir-svg > svg {
+    display: block;
+  }
+
+  .yts-merge-wrap {
+    position: relative;
+    display: none;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 88px;
+  }
+
+  .yts-bar.yts-dir-ico .yts-dir-text {
+    display: none;
+  }
+
+  .yts-bar.yts-ico-mode .yts-ico {
+    display: inline-flex;
+  }
+
+  .yts-bar.yts-ico-mode .yts-txt,
+  .yts-bar.yts-ico-mode .yts-chip-n {
+    display: none;
+  }
+
+  .yts-bar.yts-dir-ico .yts-dir,
+  .yts-bar.yts-ico-mode .yts-chip,
+  .yts-bar.yts-ico-mode .yts-seg {
+    box-sizing: border-box;
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .yts-bar.yts-merged .yts-sort,
+  .yts-bar.yts-merged .yts-chips,
+  .yts-bar.yts-merged.yts-bar-todo .yts-course-wrap,
+  .yts-bar.yts-merged-all .yts-course-wrap {
+    display: none;
+  }
+
+  .yts-bar.yts-merged:not(.yts-bar-todo) .yts-merge-sort,
+  .yts-bar.yts-merged.yts-bar-todo .yts-merge-filter {
+    display: inline-flex;
+  }
+
+  .yts-bar.yts-merged-all:not(.yts-bar-todo) .yts-merge-sort {
+    display: none;
+  }
+
+  .yts-bar.yts-merged-all:not(.yts-bar-todo) .yts-merge-all {
+    display: inline-flex;
+  }
+
+  /* 合并下拉宽度固定，不跟着最长选项走；放不下可以收到 88px，
+     占位文字退到短版（content.js 的 fitMergeText） */
+  .yts-merge-sort .yts-merge {
+    width: 160px;
+    min-width: 88px;
+  }
+
+  .yts-merge-all .yts-merge,
+  .yts-merge-filter .yts-merge {
+    width: 120px;
+    min-width: 88px;
+  }
+
+  .yts-dir-svg {
+    display: none;
+  }
+
+  .yts-bar.yts-dir-ico .yts-dir-arrow {
+    display: none;
+  }
+
+  .yts-bar.yts-dir-ico .yts-dir-svg {
+    display: inline-flex;
+  }
+
+  /* 折到最窄一档还放不下：藏掉平台自己的搜索框，把它的位置让给工具条 */
+  &.yts-need-room [class*="searchMain___"] {
+    display: none !important;
+  }
+
+  /* 工具条里的翻页 */
+  .yts-page-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    corner-shape: squircle;
+    background: transparent;
+    color: var(--yts-text-2);
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .yts-page-btn:hover:not(:disabled) {
+    background: var(--yts-hover);
+    color: var(--yts-text);
+  }
+
+  .yts-page-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .yts-page-n {
+    min-width: 48px;
+    color: var(--yts-text-2);
+    font-size: 13px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 按钮的子元素不拦截点击，整块按钮都算点击区域 */
+  .yts-chip > *,
+  .yts-seg > *,
+  .yts-dir > *,
+  .yts-page-btn > *,
+  .yts-day > * {
+    pointer-events: none;
+  }
+
+  /* ---------- 两周条 ---------- */
+  .yts-strip {
+    display: block !important;
+    position: fixed;
+    top: 60px;
+    left: 0;
+    right: 0;
+    z-index: 29;
+    box-sizing: border-box;
+    height: 84px;
+    padding: 0 var(--yts-gutter) 12px;
+    background: var(--yts-surface);
+  }
+
+  .yts-strip-in {
+    display: flex;
+    gap: 2px;
+    height: 72px;
+    padding: 5px;
+    box-sizing: border-box;
+    border-radius: 16px;
+    corner-shape: squircle;
+    background: var(--yts-bg);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .yts-day {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    display: flex;
+    flex: 1 0 46px;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    height: 62px;
+    margin: 0;
+    padding: 7px 0 0;
+    border: 0;
+    border-radius: 12px;
+    corner-shape: squircle;
+    background: transparent;
+    color: var(--yts-text-3);
+    font: inherit;
+    cursor: default;
+    transition: background 0.16s ease, color 0.16s ease;
+  }
+
+  .yts-day-w {
+    font-size: 11px;
+    line-height: 14px;
+    white-space: nowrap;
+  }
+
+  .yts-day-n {
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .yts-day.is-today .yts-day-w,
+  .yts-day.is-today .yts-day-n {
+    color: var(--yts-accent);
+    font-weight: 700;
+  }
+
+  /* 有任务的那天：字变实、底下出点（最多 3 个点，再多写 +） */
+  .yts-day:not([data-n="0"]) {
+    color: var(--yts-text);
+    cursor: pointer;
+  }
+
+  .yts-day:not([data-n="0"]) .yts-day-n {
+    font-weight: 700;
+  }
+
+  .yts-day:not([data-n="0"]):hover {
+    background: var(--yts-press);
+  }
+
+  .yts-day-d {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 6px;
+  }
+
+  .yts-day-d i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--yts-text-3);
+  }
+
+  .yts-day[data-level="critical"] .yts-day-d i,
+  .yts-day[data-level="soon"] .yts-day-d i {
+    background: var(--yts-orange);
+  }
+
+  .yts-day[data-level="week"] .yts-day-d i {
+    background: var(--yts-amber);
+  }
+
+  .yts-day-d i.is-more {
+    width: 11px;
+    border-radius: 3px;
+  }
+
+  .yts-day[aria-pressed="true"],
+  .yts-day[aria-pressed="true"]:hover {
+    background: var(--yts-accent-fill);
+    color: #fff;
+  }
+
+  .yts-day[aria-pressed="true"] .yts-day-w,
+  .yts-day[aria-pressed="true"] .yts-day-n {
+    color: #fff;
+  }
+
+  .yts-day[aria-pressed="true"] .yts-day-d i {
+    background: #fff;
+  }
+
+  /* 「更晚」：两周以外的合成一格，用一条细线和日子隔开 */
+  .yts-day.is-late {
+    flex-basis: 56px;
+    margin-left: 7px;
+  }
+
+  .yts-day.is-late::before {
+    content: "";
+    position: absolute;
+    left: -5px;
+    top: 12px;
+    bottom: 12px;
+    width: 1px;
+    background: var(--yts-border-strong);
+  }
+
+  /* ---------- 列表容器 ---------- */
+  [class*="PCTaskBox___"] {
+    /* 平台自带 22px 纯空白下内边距，还从列表区扣掉高度 */
+    padding-bottom: 0 !important;
+  }
+
+  [class*="taskContent___"] {
+    height: 100% !important; /* 平台写的是 90%，底下会空一截 */
+    /* 顶栏和两周条是固定定位的，这里按它们的高度把列表顶下去 */
+    padding: var(--yts-head-h, 60px) calc(var(--yts-gutter) - 12px) 32px !important;
+    scrollbar-width: thin;
+    scrollbar-color: var(--yts-border-strong) transparent;
+  }
+
+  /* 滚起来之后，顶栏下沿出一条线，告诉人上面还有内容 */
+  &.yts-scrolled .yts-strip:not([hidden]),
+  &.yts-scrolled:not(:has(.yts-strip:not([hidden]))) [class*="taskHead___"] {
+    box-shadow: 0 1px 0 var(--yts-border) !important;
+  }
+
+  /* ---------- 分组标题 ---------- */
+  [class*="studentSortCard___"] {
+    position: relative;
+    margin-bottom: 20px !important;
+  }
+
+  [class*="studentSortCard___"] > [class*="title___"] {
+    position: sticky;
+    /* sticky 的 top 是相对滚动容器的内容盒算的，容器的 padding-top 已经让出了顶栏，
+       所以这里必须是 0 */
+    top: 0;
+    z-index: 3;
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 12px 12px 8px !important;
+    background: var(--yts-surface) !important;
+    color: var(--yts-text-2) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 18px !important;
+  }
+
+  [class*="studentSortCard___"] > [class*="title___"] > span:not([data-yts-count]) {
+    display: none;
+  }
+
+  [class*="studentSortCard___"] > [class*="title___"] > span {
+    margin: 0 !important;
+    background: transparent !important;
+    color: var(--yts-text-3) !important;
+    font-size: 0;
+    line-height: 0;
+  }
+
+  [class*="studentSortCard___"] > [class*="title___"] > span::before {
+    content: attr(data-yts-count);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- 一条任务 ---------- */
+  [class*="PCBox___"] {
+    height: auto !important;
+  }
+
+  [class*="studentTabCardBox___"] {
+    position: relative;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 12px !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 14px !important;
+    corner-shape: squircle;
+    box-shadow: none !important;
+    cursor: pointer;
+    transition: background 0.14s ease;
+    animation: yts-rise 0.32s var(--yts-ease-out) backwards;
+    animation-delay: calc(min(var(--yts-i, 0), 8) * 18ms);
+  }
+
+  /* 分隔线：换了一天才拉满，同一天的几项之间只画在内容这一段 */
+  [class*="studentTabCardBox___"]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 12px;
+    right: 12px;
+    height: 1px;
+    background: var(--yts-border);
+  }
+
+  [class*="studentTabCardBox___"][data-yts-same]::before {
+    left: 84px;
+  }
+
+  [class*="studentTabCardBox___"]:hover {
+    background: var(--yts-hover) !important;
+  }
+
+  [class*="studentTabCardBox___"]:active {
+    background: var(--yts-press) !important;
+  }
+
+  [class*="studentCard___"] {
+    display: grid !important;
+    /* 日期 · 标题 · 评论 / 逾期标记 · 得分 · 截止 · 状态。没有内容的列自己塌成 0 */
+    grid-template-columns: 52px minmax(0, 1fr) auto auto minmax(128px, auto) auto;
+    grid-template-rows: 22px 20px;
+    align-items: center;
+    column-gap: 20px;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* 状态不显示时连它的列一起去掉，截止时间才能顶到右边线 */
+  [class*="studentCard___"]:has(> [data-yts-plain]) {
+    grid-template-columns: 52px minmax(0, 1fr) auto auto minmax(128px, auto);
+  }
+
+  /* 没有分组标题的页签，第一条上面不画线 */
+  [class*="taskContent___"] > div:first-child [class*="studentTabCardBox___"]::before {
+    content: none;
+  }
+
+  [class*="studentCard___"] > * {
+    grid-row: 1 / 3;
+  }
+
+  /* 日期：整页的骨架 */
+  .yts-date {
+    grid-column: 1;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    color: var(--yts-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .yts-date b {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 26px;
+    letter-spacing: -0.02em;
+  }
+
+  .yts-date small {
+    color: var(--yts-text-3);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  [data-yts-same] .yts-date {
+    visibility: hidden;
+  }
+
+  [data-yts-level="overdue"] .yts-date b {
+    color: var(--yts-red);
+  }
+
+  [data-yts-level="critical"] .yts-date b,
+  [data-yts-level="soon"] .yts-date b {
+    color: var(--yts-orange);
+  }
+
+  [class*="studentCard___"] > [class*="left___"] {
+    grid-column: 2;
+    width: auto !important;
+    min-width: 0;
+    margin: 0 !important;
+    overflow: hidden;
+  }
+
+  [class*="studentCard___"] [class*="title___"] {
+    height: auto !important;
+    margin: 0 !important;
+    color: var(--yts-text) !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    line-height: 22px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  [class*="studentCard___"] [class*="desc___"] {
+    gap: 6px;
+    height: auto !important;
+    margin: 0 !important;
+    color: var(--yts-text-2) !important;
+    font-size: 13px !important;
+    line-height: 20px !important;
+  }
+
+  /* 预计用时和它前面那个分隔点不显示；课程名前的图标每行都一样，也不带信息 */
+  [class*="studentCard___"] [class*="desc___"] > [class*="line___"],
+  [class*="studentCard___"] [class*="desc___"] > span:not([class*="courseName___"]),
+  [class*="studentCard___"] [class*="courseName___"] i {
+    display: none !important;
+  }
+
+  [class*="studentCard___"] [class*="courseName___"] {
+    flex: 0 1 auto !important;
+    width: auto !important;
+    max-width: 100% !important;
+    color: inherit !important;
+    white-space: nowrap;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  /* 还剩多久（上）+ 截止时刻（下） */
+  .yts-due,
+  .yts-submit {
+    grid-column: 5;
+    grid-row: 1;
+    justify-self: end;
+    display: block !important;
+    color: var(--yts-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .yts-submit {
+    color: var(--yts-green);
+  }
+
+  [data-yts-level="overdue"] .yts-due {
+    color: var(--yts-red);
+  }
+
+  [data-yts-level="critical"] .yts-due,
+  [data-yts-level="soon"] .yts-due {
+    color: var(--yts-orange);
+  }
+
+  [data-yts-level="week"] .yts-due {
+    color: var(--yts-amber);
+  }
+
+  [class*="studentCard___"] > [class*="center___"] {
+    grid-column: 5;
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+
+  [class*="studentCard___"]:has(> .yts-due, > .yts-submit) > [class*="center___"] {
+    grid-row: 2;
+  }
+
+  [class*="center___"] > img,
+  [class*="center___"] [class*="time___"] {
+    display: none !important;
+  }
+
+  [class*="center___"] [class*="c_right___"] {
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    text-align: right;
+  }
+
+  [class*="center___"] [class*="deadTime___"] {
+    height: auto !important;
+    margin: 0 !important;
+    color: var(--yts-text-3) !important;
+    font-size: 12px !important;
+    line-height: 20px !important;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  [class*="center___"] [class*="deadTime___"]::before {
+    content: "截止 ";
+  }
+
+  /* 评论数 / 逾期标记、得分 */
+  [class*="studentCard___"] > [class*="news___"],
+  [class*="studentCard___"] > [class*="goals___"] {
+    display: none !important;
+  }
+
+  [class*="studentCard___"] > [class*="news___"][data-yts-has],
+  [class*="studentCard___"] > [class*="goals___"][data-yts-has] {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 4px;
+    /* 平台给这两块写死了 73px / 211px 的宽度，内容很少也拉满一整条 */
+    width: auto !important;
+    max-width: 190px;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+    background: transparent !important;
+    color: var(--yts-text-2) !important;
+    font-size: 13px !important;
+    line-height: 20px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  [class*="studentCard___"] > [class*="news___"][data-yts-has] {
+    grid-column: 3;
+  }
+
+  /* 逾期的闹钟图标：日期和「逾期 N 天」已经是红的，不再说第三遍 */
+  [class*="news___"] [class*="timeoutIcon___"] {
+    display: none !important;
+  }
+
+  /* 得分是交完之后最想看的数，字号给大一档 */
+  [class*="studentCard___"] > [class*="goals___"][data-yts-has] {
+    grid-column: 4;
+    color: var(--yts-text) !important;
+    font-size: 16px !important;
+    font-weight: 600;
+  }
+
+  /* 状态 */
+  [class*="studentCard___"] > [class*="status___"] {
+    grid-column: 6;
+    justify-self: end;
+    width: auto !important;
+    min-width: 58px;
+    height: 24px !important;
+    margin: 0 !important;
+    padding: 0 10px !important;
+    border-radius: 8px !important;
+    corner-shape: squircle;
+    background: var(--yts-green-soft) !important;
+    color: var(--yts-green) !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 24px !important;
+    text-align: center !important;
+    white-space: nowrap;
+  }
+
+  [class*="studentCard___"] > [class*="status___"][class*="blue___"] {
+    background: var(--yts-accent-soft) !important;
+    color: var(--yts-accent) !important;
+  }
+
+  [class*="studentCard___"] > [class*="status___"].null {
+    background: var(--yts-hover) !important;
+    color: var(--yts-text-2) !important;
+  }
+
+  /* 「待完成」里每一条都是未交，重复写没有意义；别的状态照常显示 */
+  [class*="studentCard___"] > [class*="status___"][data-yts-plain] {
+    display: none !important;
+  }
+
+  /* 窄窗口：日期列收窄，截止时刻让位给标题 */
+  @media (max-width: 720px) {
+    --yts-gutter: 14px;
+
+    [class*="studentCard___"] {
+      grid-template-columns: 50px minmax(0, 1fr) auto auto auto auto;
+      column-gap: 12px;
+    }
+
+    [class*="studentCard___"]:has(> [data-yts-plain]) {
+      grid-template-columns: 50px minmax(0, 1fr) auto auto auto;
+    }
+
+    [class*="studentTabCardBox___"][data-yts-same]::before {
+      left: 74px;
+    }
+
+    [class*="center___"] [class*="deadTime___"]::before {
+      content: none;
+    }
+  }
+
+  /* ---------- 空状态 ---------- */
+  .yts-empty {
+    position: fixed;
+    top: calc(var(--yts-head-h, 60px) + 88px);
+    left: 0;
+    right: 0;
+    z-index: 5;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    color: var(--yts-text-2);
+    font-size: 14px;
+    pointer-events: none;
+    animation: yts-fade 0.2s ease both;
+  }
+
+  .yts-empty[hidden] {
+    display: none !important;
+  }
+
+  .yts-empty button {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 34px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 10px;
+    corner-shape: squircle;
+    background: var(--yts-accent-soft);
+    color: var(--yts-accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  /* ---------- 分页 ---------- */
+  [class*="pagination___"] {
+    margin-top: 14px !important;
+  }
+
+  /* 筛选只作用于当前页，所以筛选时隐藏分页；排序接管列表时用工具条里的翻页 */
+  &[data-yts-filter]:not([data-yts-filter="all"]) [class*="pagination___"],
+  &.yts-own [class*="pagination___"] {
+    display: none !important;
+  }
+
+  .ant-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .ant-pagination-item,
+  .ant-pagination-prev,
+  .ant-pagination-next {
+    background: transparent !important;
+    border-color: transparent !important;
+    border-radius: 8px !important;
+  }
+
+  .ant-pagination-item a,
+  .ant-pagination-item-link {
+    background: transparent !important;
+    border-color: transparent !important;
+    color: var(--yts-text-2) !important;
+  }
+
+  .ant-pagination-item-active {
+    background: var(--yts-accent-soft) !important;
+  }
+
+  .ant-pagination-item-active a {
+    color: var(--yts-accent) !important;
+    font-weight: 600 !important;
+  }
+
+  .ant-pagination-disabled .ant-pagination-item-link {
+    opacity: 0.4;
+  }
+
+  /* 只有一页时，一个孤零零的「1」没有用 */
+  .ant-pagination:not(:has(.ant-pagination-item-2)) {
+    display: none;
+  }
 }
 
-html.yts-frame.yts-on.yts-route-task.yts-dark {
-  background:
-    radial-gradient(900px 520px at 6% -8%, rgba(106, 169, 233, 0.16), transparent 62%),
-    radial-gradient(760px 480px at 98% -6%, rgba(255, 157, 92, 0.12), transparent 60%),
-    radial-gradient(820px 560px at 72% 108%, rgba(77, 171, 154, 0.13), transparent 62%),
-    var(--yts-bg) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task body,
-html.yts-frame.yts-on.yts-route-task [class*="task___"],
-html.yts-frame.yts-on.yts-route-task [class*="PCTaskBox___"],
-html.yts-frame.yts-on.yts-route-task .ant-layout,
-html.yts-frame.yts-on.yts-route-task .ant-layout-content,
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
-  background: transparent !important;
-  color: var(--yts-text) !important;
-  font-family: var(--yts-font) !important;
-}
-
-/* ---------- 顶栏：钉在顶部的一条玻璃栏（页签 + 筛选 + 排序 + 开关） ---------- */
-html.yts-frame.yts-on.yts-route-task [class*="taskHead___"] {
-  position: fixed !important;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 30;
-  display: flex !important;
-  align-items: center;
-  gap: 14px;
-  height: 56px !important;
-  padding: 0 20px !important;
-  background: var(--yts-glass-strong) !important;
-  -webkit-backdrop-filter: var(--yts-blur-strong);
-  backdrop-filter: var(--yts-blur-strong);
-  border-bottom: 1px solid var(--yts-border) !important;
-  box-shadow: none !important;
-  transition: box-shadow 0.25s ease, background 0.25s ease;
-}
-
-/* 列表滚起来之后，顶栏加一点投影，把层次拉开 */
-html.yts-frame.yts-on.yts-route-task.yts-scrolled [class*="taskHead___"] {
-  box-shadow: 0 6px 22px rgba(15, 15, 15, 0.07) !important;
-}
-
-/* 页签：分段控件 */
-html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] {
-  position: relative;
-  display: inline-flex !important;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  height: 36px !important;
-  padding: 3px !important;
-  background: linear-gradient(180deg, rgba(15, 15, 15, 0.055), rgba(15, 15, 15, 0.03)) !important;
-  border: 0 !important;
-  border-radius: 999px !important;
-  box-shadow:
-    inset 0 1.5px 3px rgba(15, 15, 15, 0.12),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 0 0 1px rgba(15, 15, 15, 0.04) !important;
-  overflow: visible;
-}
-
-html.yts-frame.yts-on.yts-route-task.yts-dark [class*="tabbar___"] {
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.36), rgba(0, 0, 0, 0.24)) !important;
-  box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.55),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.3) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li {
-  position: relative;
-  z-index: 1;
-  display: flex !important;
-  align-items: center;
-  justify-content: center;
-  height: 30px !important;
-  padding: 0 16px !important;
-  border: 0 !important;
-  border-radius: 999px !important;
-  background: transparent !important;
-  color: var(--yts-text-2) !important;
-  font-size: 13.5px !important;
-  font-weight: 500 !important;
-  line-height: 1 !important;
-  cursor: pointer;
-  transition: color 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li:hover {
-  color: var(--yts-text) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="tabbar___"] li[class*="active___"] {
-  color: var(--yts-text) !important;
-  font-weight: 600 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-/* 滑动的选中底（JS 量位置，CSS 只管长相和过渡） */
-html.yts-frame.yts-on.yts-route-task .yts-tab-ind {
-  display: block !important;
-  position: absolute;
-  top: 3px;
-  left: 0;
-  z-index: 0;
-  width: 60px;
-  height: 30px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.7));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.6),
-    0 1px 2px rgba(15, 15, 15, 0.1),
-    0 5px 12px -4px rgba(15, 15, 15, 0.16);
-  border-radius: 999px;
-  transition: transform var(--yts-d-slide) var(--yts-spring), width var(--yts-d-slide) var(--yts-spring);
-  will-change: transform, width;
-}
-
-html.yts-frame.yts-on.yts-route-task.yts-dark .yts-tab-ind {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 6px 14px -4px rgba(0, 0, 0, 0.55);
-}
-
-/* 平台自带的筛选（全部/延迟、课程下拉、排序下拉）隐藏：统一用插件自己那套 */
-html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"] .ant-radio-group,
-html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"] [class*="selectStyle___"],
-html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"] [class*="sortRule___"] > .ant-radio-group {
+html.yts-frame.yts-on .yts-hidden {
   display: none !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"],
-html.yts-frame.yts-on.yts-route-task [class*="rightOperarea___"] > div,
-html.yts-frame.yts-on.yts-route-task [class*="searchMain___"] {
-  display: flex !important;
-  align-items: center;
-  gap: 10px;
-  height: auto !important;
-  margin-left: auto;
-}
-
-/* 已交 / 已归档页签的搜索框：胶囊只画外层（affix-wrapper）这一圈 */
-html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper {
-  display: inline-flex !important;
-  align-items: center;
-  gap: 6px;
-  height: 34px !important;
-  padding: 0 12px !important;
-  background: var(--yts-glass) !important;
-  -webkit-backdrop-filter: var(--yts-blur);
-  backdrop-filter: var(--yts-blur);
-  border: 1px solid var(--yts-border) !important;
-  border-radius: 999px !important;
-  box-shadow: none !important;
-  color: var(--yts-text) !important;
-  font-size: 13px !important;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-/* 不在 affix-wrapper 里的裸输入框：自己画一圈 */
-html.yts-frame.yts-on.yts-route-task .ant-input {
-  height: 34px !important;
-  padding: 0 12px !important;
-  background: var(--yts-glass) !important;
-  -webkit-backdrop-filter: var(--yts-blur);
-  backdrop-filter: var(--yts-blur);
-  border: 1px solid var(--yts-border) !important;
-  border-radius: 999px !important;
-  box-shadow: none !important;
-  color: var(--yts-text) !important;
-  font-size: 13px !important;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-/* 平台的搜索框只占容器一半（另一半是课程下拉，被我们隐藏了）：让它撑满，占位符才不会被截断 */
-html.yts-frame.yts-on.yts-route-task [class*="searchMain___"] .ant-input-affix-wrapper {
-  flex: 1 1 auto;
-  width: auto !important;
-  min-width: 140px;
-}
-
-/* 嵌在 affix-wrapper 里的 input：边框和底色全部收掉，不要里外两层 */
-html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper .ant-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: auto !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none !important;
-  color: inherit !important;
-  font-size: inherit !important;
-  line-height: 1.4;
-  outline: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper:hover,
-html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper:focus-within {
-  border-color: var(--yts-border-strong) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper .ant-input:hover,
-html.yts-frame.yts-on.yts-route-task .ant-input-affix-wrapper .ant-input:focus {
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  outline: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-input::placeholder {
-  color: var(--yts-text-3) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-input-search-icon,
-html.yts-frame.yts-on.yts-route-task .ant-input-group-addon,
-html.yts-frame.yts-on.yts-route-task .ant-input-suffix,
-html.yts-frame.yts-on.yts-route-task [class*="searchIcon___"] {
-  color: var(--yts-text-3) !important;
-}
-
-/* ---------- 插件工具条：并进顶栏 ---------- */
-html.yts-frame.yts-on.yts-route-task .yts-bar {
-  display: flex !important;
-  align-items: center;
-  gap: 10px;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 56px;
-  background: transparent;
-  border: 0;
-  font-family: var(--yts-font);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-left,
-html.yts-frame.yts-on.yts-route-task .yts-right,
-html.yts-frame.yts-on.yts-route-task .yts-chips,
-html.yts-frame.yts-on.yts-route-task .yts-sort,
-html.yts-frame.yts-on.yts-route-task .yts-pager,
-html.yts-frame.yts-on.yts-route-task .yts-view {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* 左边这组永远不画到右边去：宽度让出来，放不下的部分裁掉（可以横向滚，滚动条藏起来）。
-   上下各留 6px，别把胶囊选中底那圈投影一起裁掉。 */
-html.yts-frame.yts-on.yts-route-task .yts-left {
-  flex: 1 1 0;
-  min-width: 0;
-  margin: -6px 0;
-  padding: 6px 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-left::-webkit-scrollbar {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-right {
-  flex: 0 0 auto;
-  margin-left: auto;
-  gap: 10px;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chips[hidden],
-html.yts-frame.yts-on.yts-route-task .yts-sort[hidden],
-html.yts-frame.yts-on.yts-route-task .yts-dir[hidden],
-html.yts-frame.yts-on.yts-route-task .yts-pager[hidden],
-html.yts-frame.yts-on.yts-route-task .yts-course-wrap[hidden] {
-  display: none !important;
-}
-
-/* 筛选胶囊 */
-html.yts-frame.yts-on.yts-route-task .yts-chip {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  margin: 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yts-text-2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.12s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip:hover {
-  background: var(--yts-hover);
-  color: var(--yts-text);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip:active {
-  transform: scale(0.95);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip[aria-pressed="true"],
-html.yts-frame.yts-on.yts-route-task .yts-chip[aria-pressed="true"]:hover {
-  background: transparent;
-  color: var(--yts-bg);
-}
-
-/* 筛选胶囊：选中底是一块会滑的深色玻璃（位置由 content.js 量） */
-html.yts-frame.yts-on.yts-route-task .yts-chips {
-  position: relative;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip {
-  position: relative;
-  z-index: 1;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip-ind {
-  display: block !important;
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 0;
-  border-radius: 999px;
-  background: var(--yts-text);
-  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.16), 0 4px 10px -4px rgba(15, 15, 15, 0.28);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    transform var(--yts-d-slide) var(--yts-spring),
-    width var(--yts-d-slide) var(--yts-spring),
-    opacity 160ms ease;
-  will-change: transform;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip-ind.is-init {
-  transition: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip-ind.is-in {
-  opacity: 1;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-chip-n {
-  font-size: 11px;
-  font-weight: 600;
-  opacity: 0.6;
-  font-variant-numeric: tabular-nums;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar-label {
-  color: var(--yts-text-3);
-  font-size: 12px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 课程下拉 */
-html.yts-frame.yts-on.yts-route-task .yts-course-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  /* 放不下时先让课程下拉自己收，收到 104px 为止——盒子不能比下拉自己的最小宽度还窄，
-     否则下拉会从盒子里溢出来，压到右边的控件上 */
-  flex: 0 1 auto;
-  min-width: 104px;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-course,
-html.yts-frame.yts-on.yts-route-task .yts-merge {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 30px;
-  width: 190px;
-  max-width: 100%;
-  min-width: 104px;
-  margin: 0;
-  padding: 0 26px 0 12px;
-  border: 1px solid var(--yts-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yts-text-2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  transition: border-color 0.2s ease, color 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-course:hover,
-html.yts-frame.yts-on.yts-route-task .yts-course:focus,
-html.yts-frame.yts-on.yts-route-task .yts-merge:hover,
-html.yts-frame.yts-on.yts-route-task .yts-merge:focus {
-  border-color: var(--yts-border-strong);
-  color: var(--yts-text);
-  outline: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-course-wrap::after,
-html.yts-frame.yts-on.yts-route-task .yts-merge-wrap::after {
-  content: "";
-  position: absolute;
-  right: 11px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin-top: -4px;
-  border-right: 1.5px solid var(--yts-text-3);
-  border-bottom: 1.5px solid var(--yts-text-3);
-  transform: rotate(45deg);
-  pointer-events: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-course option,
-html.yts-frame.yts-on.yts-route-task .yts-merge option {
-  color: #37352f;
-}
-
-/* 视图切换：卡片 / 行 */
-html.yts-frame.yts-on.yts-route-task .yts-view {
-  gap: 2px;
-  padding: 2px;
-  background: var(--yts-hover);
-  border-radius: 999px;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-view-btn {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yts-text-3);
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-view-btn:hover {
-  color: var(--yts-text);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-view-btn[aria-pressed="true"] {
-  background: var(--yts-surface);
-  color: var(--yts-text);
-  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.1), 0 0 0 1px var(--yts-border);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-view-btn > svg {
-  width: 15px;
-  height: 15px;
-  pointer-events: none;
-}
-
-/* 排序分段按钮 */
-html.yts-frame.yts-on.yts-route-task .yts-sort-label {
-  margin-right: 4px;
-  color: var(--yts-text-3);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-seg,
-html.yts-frame.yts-on.yts-route-task .yts-dir {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  margin: 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yts-text-2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.12s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-seg:hover,
-html.yts-frame.yts-on.yts-route-task .yts-dir:hover {
-  background: var(--yts-hover);
-  color: var(--yts-text);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-seg:active,
-html.yts-frame.yts-on.yts-route-task .yts-dir:active {
-  transform: scale(0.95);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-seg[aria-pressed="true"] {
-  background: var(--yts-text);
-  color: var(--yts-bg);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-dir {
-  margin-left: 6px;
-  padding: 0 10px;
-  gap: 4px;
-  border: 1px solid var(--yts-border);
-  font-size: 12px;
-}
-
-/* ---------- 窄窗口：工具条逐级折叠（不让位、不折行） ----------
-   档位由 content.js 的 fitBar() 实测「左边这组放不放得下」后挂在工具条上
-   （data-yts-stage，配套的 yts-dir-ico / yts-ico-mode / yts-merged / yts-merged-all 类）：
-   0 全宽 → 1 方向按钮收成图标 → 2 胶囊全部收成图标圆钮（hover 出提示）
-   → 3 两个控件合成一个下拉 → 4 三个控件合成一个总下拉。
-   数量文字和翻页全程保留；工具条始终一行，实在放不下的部分横向滚动兜底。
-   这一段必须放在 .yts-seg / .yts-dir 的基础样式之后，否则同优先级的 padding 会被盖回去。 */
-
-/* 图标和合并下拉在宽的时候都不出现 */
-html.yts-frame.yts-on.yts-route-task .yts-ico {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-ico > svg {
-  display: block;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-merge-wrap {
-  position: relative;
-  display: none;
-  align-items: center;
-  flex: 0 1 auto;
-  min-width: 88px;
-}
-
-/* 档位 1：方向按钮收成图标 */
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-text {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir {
-  box-sizing: border-box;
-  width: 30px;
-  padding: 0;
-  justify-content: center;
-}
-
-/* 档位 2：胶囊收成图标圆钮 */
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-ico {
-  display: inline-flex;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-txt,
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-chip-n {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-chip,
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-ico-mode .yts-seg {
-  box-sizing: border-box;
-  width: 30px;
-  padding: 0;
-  justify-content: center;
-}
-
-/* 档位 3：两个控件合成一个下拉（已交：排序 + 方向；待完成：筛选 + 课程） */
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged .yts-sort,
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged .yts-chips {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged.yts-bar-todo .yts-course-wrap,
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged-all .yts-course-wrap {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged:not(.yts-bar-todo) .yts-merge-sort,
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged.yts-bar-todo .yts-merge-filter {
-  display: inline-flex;
-}
-
-/* 档位 4：三个控件合成一个总下拉（课程 + 排序 + 方向） */
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged-all:not(.yts-bar-todo) .yts-merge-sort {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-merged-all:not(.yts-bar-todo) .yts-merge-all {
-  display: inline-flex;
-}
-
-/* 合并下拉宽度固定，不跟着最长选项走（原生下拉会按最长选项撑开）；
-   实在放不下可以收到 88px，占位文字退到短版（content.js 的 fitMergeText），不会被截成半截话 */
-html.yts-frame.yts-on.yts-route-task .yts-merge-sort .yts-merge {
-  width: 160px;
-  min-width: 88px;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-merge-all .yts-merge,
-html.yts-frame.yts-on.yts-route-task .yts-merge-filter .yts-merge {
-  width: 120px;
-  min-width: 88px;
 }
 
 /* 量字宽用的隐形 span：字体跟合并下拉一致（content.js 的 textW） */
@@ -774,23 +1304,6 @@ html.yts-frame.yts-on.yts-route-task .yts-merge-filter .yts-merge {
   pointer-events: none;
   font-size: 13px;
   font-weight: 500;
-}
-
-/* 方向按钮的图标档：换成跟其它图标同一套的描边箭头 */
-html.yts-frame.yts-on.yts-route-task .yts-dir-svg {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-dir-svg > svg {
-  display: block;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-arrow {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-svg {
-  display: inline-flex;
 }
 
 /* 图标按钮的提示：工具条会裁掉溢出，所以提示挂在 body 上（content.js 定位） */
@@ -813,683 +1326,15 @@ html.yts-frame.yts-on.yts-route-task .yts-bar.yts-dir-ico .yts-dir-svg {
   opacity: 1;
 }
 
-/* 折到最窄一档还放不下：藏掉平台自己的搜索框，把它的位置让给工具条 */
-html.yts-frame.yts-on.yts-route-task.yts-need-room [class*="searchMain___"] {
-  display: none !important;
-}
-
-/* 工具条里的翻页 */
-html.yts-frame.yts-on.yts-route-task .yts-page-btn {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--yts-border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yts-text-2);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-page-btn:hover:not(:disabled) {
-  background: var(--yts-hover);
-  border-color: var(--yts-border-strong);
-  color: var(--yts-text);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-page-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-page-n {
-  min-width: 54px;
-  color: var(--yts-text-2);
-  font-size: 12px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 深色模式开关 */
-html.yts-frame.yts-on.yts-route-task .yts-dark-toggle {
-  appearance: none;
-  -webkit-appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  margin: 0;
-  padding: 0 2px 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--yts-text-2);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-dark-toggle:hover {
-  color: var(--yts-text);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-switch {
-  position: relative;
-  width: 30px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--yts-border-strong);
-  transition: background 0.25s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(15, 15, 15, 0.2);
-  transition: transform 0.25s var(--yts-ease);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-dark-toggle[aria-checked="true"] .yts-switch {
-  background: var(--yts-accent);
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-dark-toggle[aria-checked="true"] .yts-switch::after {
-  transform: translateX(12px);
-}
-
-/* 按钮的子元素不拦截点击，整块按钮都算点击区域 */
-html.yts-frame.yts-on.yts-route-task .yts-chip > *,
-html.yts-frame.yts-on.yts-route-task .yts-seg > *,
-html.yts-frame.yts-on.yts-route-task .yts-dir > *,
-html.yts-frame.yts-on.yts-route-task .yts-page-btn > *,
-html.yts-frame.yts-on.yts-route-task .yts-dark-toggle > *,
-html.yts-frame.yts-on.yts-route-task .yts-view-btn > * {
-  pointer-events: none;
-}
-
-/* ---------- 列表容器 ---------- */
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
-  /* 顶栏是固定定位的，这里按它的高度把列表顶下去 */
-  padding: var(--yts-head-h, 56px) 28px 20px 20px !important;
-  scrollbar-width: thin;
-  scrollbar-color: var(--yts-border-strong) transparent;
-}
-
-/* 顶栏底边到第一张卡片之间留一口气（原来正好等于顶栏高度，卡片是贴着顶栏的）。
-   这段距离不能加进上面的 padding-top：分组标题的 sticky 是按容器的内容盒算的
-   （top: 0 = 内容盒顶边），padding 一加高，吸顶的标题会跟着被顶下去，卡片就会从
-   顶栏和标题之间那条缝里露出来。所以用一层不参与 sticky 的占位块，滚起来之后
-   吸顶位置和原来一模一样。 */
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::before {
-  content: "";
-  display: block;
-  flex: none;
-  height: 14px;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar {
-  width: 8px;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar-thumb {
-  background: var(--yts-border-strong);
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background-clip: content-box;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"]::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* ---------- 分组标题：吸顶的玻璃条 ---------- */
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] {
-  margin-bottom: 20px !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] {
-  position: sticky;
-  /* sticky 的 top 是相对滚动容器的内容盒算的，而容器的 padding-top 已经把固定顶栏让出来了，
-     所以这里必须是 0，写成顶栏高度会被顶下去两倍 */
-  top: 0;
-  z-index: 3;
-  display: flex !important;
-  align-items: center;
-  gap: 8px;
-  height: auto !important;
-  margin: 0 0 8px !important;
-  padding: 8px 0 !important;
-  background: transparent !important;
-  color: var(--yts-text-3) !important;
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.02em;
-  line-height: 18px !important;
-}
-
-/* 吸顶时垫一层玻璃，卡片从下面滑过去会被模糊 */
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"]::before {
-  content: "";
-  position: absolute;
-  inset: -2px -28px 0 -20px;
-  z-index: -1;
-  background: var(--yts-glass);
-  -webkit-backdrop-filter: var(--yts-blur);
-  backdrop-filter: var(--yts-blur);
-  border-bottom: 1px solid transparent;
-  transition: border-color 0.25s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] > span:not([data-yts-count]) {
-  display: none;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--yts-hover) !important;
-  color: var(--yts-text-2) !important;
-  font-size: 0;
-  line-height: 0;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] > [class*="title___"] > span::before {
-  content: attr(data-yts-count);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- 卡片：连续曲率玻璃 ---------- */
-html.yts-frame.yts-on.yts-route-task [class*="PCBox___"] {
-  height: auto !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"] {
-  position: relative;
-  isolation: isolate;
-  height: auto !important;
-  margin-bottom: 8px !important;
-  padding: 11px 18px !important;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  cursor: pointer;
-  transition: transform 0.24s var(--yts-ease);
-  animation: yts-rise 0.46s var(--yts-ease-out) backwards;
-  animation-delay: calc(var(--yts-i, 0) * 26ms);
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  box-sizing: border-box;
-  background: var(--yts-glass);
-  -webkit-backdrop-filter: var(--yts-blur);
-  backdrop-filter: var(--yts-blur);
-  -webkit-mask-box-image: var(--yts-m12) var(--yts-s12) fill / calc(var(--yts-s12) * 1px) / 0 stretch;
-  border: calc(var(--yts-s12) * 1px) solid transparent;
-  border-image: var(--yts-l12) var(--yts-s12) / calc(var(--yts-s12) * 1px) / 0 stretch;
-  transition: background 0.24s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]::before {
-  content: "";
-  position: absolute;
-  inset: -24px;
-  z-index: -2;
-  box-sizing: border-box;
-  border: calc(var(--yts-ss12) * 1px) solid transparent;
-  border-image: var(--yts-f12) var(--yts-ss12) fill / calc(var(--yts-ss12) * 1px) / 0 stretch;
-  filter: drop-shadow(0 10px 22px rgba(15, 15, 15, 0.16));
-  -webkit-mask-box-image: var(--yts-g12) var(--yts-ss12) fill / calc(var(--yts-ss12) * 1px) / 0 stretch;
-  opacity: 0;
-  transition: opacity 0.24s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:hover {
-  transform: translateY(-2px);
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:hover::after {
-  background: var(--yts-glass-strong);
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:hover::before {
-  opacity: 1;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:active {
-  transform: translateY(0) scale(0.995);
-}
-
-/* 逾期：左边一道红晕，到 42% 处淡回玻璃。
-   * 渐变是背景图，默认按 padding-box 定位并且平铺；这层 ::after 有 21px 的透明边框（留给九宫格发丝边），
-   * 平铺会在左、右边框里各露一块瓦片：左边是上一块的尾（白），右边是下一块的头（红），两条都是硬边。
-   * 所以要从 border-box 起画，并且不平铺。 */
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"][data-yts-level="overdue"]::after {
-  background: linear-gradient(90deg, rgba(229, 72, 77, 0.1), var(--yts-glass) 42%) no-repeat border-box;
-}
-
-/* hover：红晕加深、尾段换成更亮的玻璃，和其它卡片的 hover 反馈对齐
-   （逾期规则的权重和 :hover::after 一样，写在后面会一直盖着它，所以要单独给一条） */
-html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"][data-yts-level="overdue"]:hover::after {
-  background: linear-gradient(90deg, rgba(229, 72, 77, 0.14), var(--yts-glass-strong) 42%) no-repeat border-box;
-}
-
-html.yts-frame.yts-on .yts-hidden {
-  display: none !important;
-}
-
-/* 卡片内部：左标题 / 右三列（倒计时 · 截止 · 状态） */
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] {
-  display: grid !important;
-  /* 第 4、5 列给评论数 / 目标标记，用 auto：没有内容时自己塌成 0，不占地方 */
-  grid-template-columns: minmax(0, 1fr) 108px 150px auto auto 116px;
-  align-items: center;
-  column-gap: 16px;
-  height: auto !important;
-  min-height: 0 !important;
-}
-
-/* 所有子元素都钉在第一行。倒计时胶囊是最后插进来的，只给了列号的话，
-   自动排布的游标已经走过它那一列，就会被挤到第二行去 */
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > * {
-  grid-row: 1;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="left___"] {
-  grid-column: 1;
-  min-width: 0;
-  margin: 0 !important;
-  overflow: hidden;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="title___"] {
-  height: auto !important;
-  margin: 0 0 3px !important;
-  color: var(--yts-text) !important;
-  font-size: 14.5px !important;
-  font-weight: 600 !important;
-  line-height: 21px !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="desc___"] {
-  gap: 6px;
-  height: auto !important;
-  color: var(--yts-text-2) !important;
-  font-size: 12.5px !important;
-  line-height: 18px !important;
-}
-
-/* 预计用时和它前面那个分隔点：不显示（卡片上只留课程名） */
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="desc___"] > [class*="line___"],
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="desc___"] > span:not([class*="courseName___"]) {
-  display: none !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="courseName___"] {
-  flex: none !important;
-  width: auto !important;
-  max-width: none !important;
-  overflow: visible !important;
-  text-overflow: clip !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] [class*="courseName___"] i {
-  margin-right: 5px;
-  color: var(--yts-text-3) !important;
-  font-size: 12px !important;
-}
-
-/* 倒计时胶囊 */
-html.yts-frame.yts-on.yts-route-task .yts-due {
-  grid-column: 2;
-  justify-self: end;
-  display: inline-flex !important;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--yts-hover);
-  color: var(--yts-text-2);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 24px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  transition: background 0.25s ease, color 0.25s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-due::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-html.yts-frame.yts-on.yts-route-task [data-yts-level="overdue"] .yts-due,
-html.yts-frame.yts-on.yts-route-task [data-yts-level="critical"] .yts-due {
-  background: var(--yts-red-soft);
-  color: var(--yts-red);
-}
-
-html.yts-frame.yts-on.yts-route-task [data-yts-level="overdue"] .yts-due {
-  animation: yts-pulse 2.4s ease-in-out infinite;
-}
-
-html.yts-frame.yts-on.yts-route-task [data-yts-level="soon"] .yts-due {
-  background: var(--yts-orange-soft);
-  color: var(--yts-orange);
-}
-
-html.yts-frame.yts-on.yts-route-task [data-yts-level="week"] .yts-due {
-  background: var(--yts-amber-soft);
-  color: var(--yts-amber);
-}
-
-/* 截止时间：布置日期不显示，截止时间右对齐 + 等宽数字 */
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="center___"] {
-  grid-column: 3;
-  display: flex !important;
-  align-items: center;
-  justify-content: flex-end;
-  width: auto !important;
-  height: auto !important;
-  margin: 0 !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="center___"] > img {
-  display: none !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="c_right___"] {
-  width: auto !important;
-  height: auto !important;
-  margin: 0 !important;
-  text-align: right;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="time___"] {
-  display: none !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="deadTime___"] {
-  height: auto !important;
-  margin: 0 !important;
-  color: var(--yts-text-2) !important;
-  font-size: 12.5px !important;
-  line-height: 18px !important;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="center___"] [class*="deadTime___"]::before {
-  content: "截止 ";
-  color: var(--yts-text-3);
-}
-
-/* 评论数 / 目标标记：没有内容时不占位置 */
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"],
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"] {
-  display: none !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"][data-yts-has],
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"][data-yts-has] {
-  display: inline-flex !important;
-  align-items: center;
-  gap: 4px;
-  /* 平台给这两块写死了 73px / 211px 的宽度，内容很少也拉满一整条 */
-  width: auto !important;
-  max-width: 190px;
-  height: 24px;
-  padding: 0 9px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--yts-hover) !important;
-  color: var(--yts-text-2) !important;
-  font-size: 12px !important;
-  font-weight: 600;
-  line-height: 24px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="news___"][data-yts-has] {
-  grid-column: 4;
-  justify-self: end;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="goals___"][data-yts-has] {
-  grid-column: 5;
-  justify-self: end;
-}
-
-/* 状态胶囊 */
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="status___"] {
-  grid-column: 6;
-  justify-self: end;
-  width: auto !important;
-  min-width: 0;
-  height: 24px !important;
-  padding: 0 11px !important;
-  border-radius: 999px !important;
-  background: var(--yts-green-soft) !important;
-  color: var(--yts-green) !important;
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  line-height: 24px !important;
-  text-align: center !important;
-  white-space: nowrap;
-  transition: background 0.25s ease, color 0.25s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="status___"][class*="blue___"] {
-  background: var(--yts-accent-soft) !important;
-  color: var(--yts-accent) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task [class*="studentCard___"] > [class*="status___"].null {
-  background: var(--yts-hover) !important;
-  color: var(--yts-text-2) !important;
-}
-
-/* 提交时间标记（只在按提交时间排序时出现） */
-html.yts-frame.yts-on.yts-route-task .yts-submit {
-  grid-column: 2;
-  justify-self: end;
-  display: inline-flex !important;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--yts-green-soft);
-  color: var(--yts-green);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 24px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- 行视图：表格行，一屏能扫更多 ---------- */
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentTabCardBox___"] {
-  margin-bottom: 0 !important;
-  padding: 0 8px !important;
-  border-radius: 0 !important;
-  animation: none;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentTabCardBox___"]::after {
-  content: none;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentTabCardBox___"]::before {
-  content: none;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentTabCardBox___"]:hover {
-  transform: none;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentTabCardBox___"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  -webkit-mask-box-image: none;
-  border: 0;
-  border-image: none;
-  border-bottom: 1px solid var(--yts-border);
-  transition: background 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentTabCardBox___"]:hover::after {
-  background: var(--yts-hover);
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentCard___"] {
-  padding: 7px 0;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentCard___"] [class*="title___"] {
-  margin: 0 !important;
-  font-size: 13.5px !important;
-  font-weight: 500 !important;
-  line-height: 20px !important;
-}
-
-html.yts-frame.yts-on.yts-route-task[data-yts-view="row"] [class*="studentCard___"] [class*="desc___"] {
-  display: none !important;
-}
-
-/* ---------- 空状态 ---------- */
-html.yts-frame.yts-on.yts-route-task .yts-empty {
-  position: fixed;
-  top: calc(var(--yts-head-h, 56px) + 120px);
-  left: 0;
-  right: 0;
-  z-index: 5;
-  display: block !important;
-  color: var(--yts-text-3);
-  font-size: 14px;
-  text-align: center;
-  pointer-events: none;
-  animation: yts-fade 0.3s ease both;
-}
-
-html.yts-frame.yts-on.yts-route-task .yts-empty[hidden] {
-  display: none !important;
-}
-
-/* ---------- 分页 ---------- */
-html.yts-frame.yts-on.yts-route-task [class*="pagination___"] {
-  margin-top: 14px !important;
-}
-
-/* 筛选只作用于当前页，所以筛选时隐藏分页 */
-html.yts-frame.yts-on.yts-route-task[data-yts-filter]:not([data-yts-filter="all"]) [class*="pagination___"] {
-  display: none !important;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-pagination-item,
-html.yts-frame.yts-on.yts-route-task .ant-pagination-prev,
-html.yts-frame.yts-on.yts-route-task .ant-pagination-next {
-  background: var(--yts-surface) !important;
-  border-color: var(--yts-border) !important;
-  border-radius: 999px !important;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-pagination-item a,
-html.yts-frame.yts-on.yts-route-task .ant-pagination-item-link {
-  color: var(--yts-text-2) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-pagination-item-active {
-  background: var(--yts-accent-soft) !important;
-  border-color: var(--yts-accent) !important;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-pagination-item-active a {
-  color: var(--yts-accent) !important;
-  font-weight: 600 !important;
-}
-
-html.yts-frame.yts-on.yts-route-task .ant-pagination-disabled .ant-pagination-item-link {
-  color: var(--yts-text-3) !important;
-}
-
-/* 排序接管列表时，平台自己的分页隐藏，改用工具条里的翻页 */
-html.yts-frame.yts-on.yts-route-task.yts-own [class*="pagination___"] {
-  display: none !important;
-}
-
 /* ---------- 动效 ---------- */
 @keyframes yts-rise {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes yts-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.34);
-  }
-  50% {
-    box-shadow: 0 0 0 7px rgba(229, 72, 77, 0);
   }
 }
 
@@ -1504,20 +1349,15 @@ html.yts-frame.yts-on.yts-route-task.yts-own [class*="pagination___"] {
 
 @media (prefers-reduced-motion: reduce) {
   html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"],
-  html.yts-frame.yts-on.yts-route-task .yts-due,
   html.yts-frame.yts-on.yts-route-task .yts-empty,
   html.yts-frame.yts-on.yts-route-task .yts-tab-ind {
     animation: none !important;
     transition: none !important;
   }
-
-  html.yts-frame.yts-on.yts-route-task [class*="studentTabCardBox___"]:hover {
-    transform: none !important;
-  }
 }
 
 /* =====================================================================
- * 日历 / 统计 / 详情三页：沿用列表那套变量，风格保持 Notion 极简
+ * 日历 / 统计 / 详情三页：沿用列表那套变量，风格保持一致
  * （白卡 + 1px 细边框 + 灰阶文字，数字一律等宽）
  * ===================================================================== */
 
@@ -1664,7 +1504,7 @@ html.yts-frame.yts-on.yts-route-cal [class*="card___"]:hover {
 }
 
 html.yts-frame.yts-on.yts-route-cal [class*="cardLine___"] {
-  background: var(--yts-accent) !important;
+  background: var(--yts-accent-fill) !important;
 }
 
 html.yts-frame.yts-on.yts-route-cal [class*="handInCard___"] [class*="cardLine___"] {
@@ -2139,7 +1979,7 @@ html.yts-top.yts-on.yts-route-detail .yts-score-bar em {
   background: var(--yts-accent);
 }
 
-/* 正文：老师从 Word 粘过来的内联样式，全部拉回 Notion 排版。
+/* 正文：老师从 Word 粘过来的内联样式，统一排版。
    颜色统一成正文色，红色强调由 JS 打的 data-yts-accent 保留。 */
 html.yts-top.yts-on.yts-route-detail .student-task-rich-text,
 html.yts-top.yts-on.yts-route-detail .student-task-rich-text * {
@@ -2418,7 +2258,7 @@ html.yts-on .yts-upload-note {
   border-radius: 10px;
   background: var(--yts-surface);
   border: 1px solid var(--yts-border);
-  box-shadow: 0 10px 28px rgba(15, 15, 15, 0.16);
+  box-shadow: var(--yts-shade);
   color: var(--yts-text);
   font-family: var(--yts-font);
   font-size: 13px;
@@ -2465,8 +2305,8 @@ html.yts-on .yts-mark-btn:hover:not(:disabled) {
 
 html.yts-on .yts-mark-btn.is-armed,
 html.yts-on .yts-mark-btn.is-armed:hover:not(:disabled) {
-  border-color: #d44c47;
-  background: #d44c47;
+  border-color: var(--yts-red-fill, #c62f35);
+  background: var(--yts-red-fill, #c62f35);
   color: #fff;
 }
 
@@ -2482,7 +2322,7 @@ html.yts-on .yts-mark-tip {
 }
 
 html.yts-top.yts-on.yts-route-detail .student-achievement-comment-composer__tools .ant-btn-primary {
-  background: var(--yts-accent) !important;
+  background: var(--yts-accent-fill) !important;
   border-color: var(--yts-accent) !important;
   border-radius: 8px !important;
   box-shadow: none !important;
@@ -2693,33 +2533,101 @@ html.yts-top.yts-on.yts-dark.yts-route-detail .student-task-catalog__panel nav b
 }
 
 
-/* =====================================================================
- * 任务列表：底部那块空白让给列表
- * ---------------------------------------------------------------------
- * 平台给列表容器写的是 height: 90%，底下永远空着一截，看起来像一条盖住
- * 任务的空白带。拉满整格。
- * ===================================================================== */
+/* ---------- 任务详情：评价量表 / 拖拽上传条 ----------
+   这两块平台写死白底深蓝字，深色下量表标题看不见、上传条是一整块白。两种模式都用变量画。 */
+html.yts-top.yts-on.yts-route-detail {
+  .courseware-rubric-preview__title-row h3,
+  .courseware-rubric-preview__title-row h3 > span,
+  .courseware-rubric-preview__indicator-title h4,
+  .courseware-rubric-preview__grade-title strong {
+    color: var(--yts-text) !important;
+  }
 
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"] {
-  height: 100% !important;
+  .courseware-rubric-preview__title-icon {
+    color: var(--yts-text-3) !important;
+  }
+
+  .courseware-rubric-preview__indicator {
+    background: transparent !important;
+    border: 1px solid var(--yts-border) !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+    overflow: hidden;
+  }
+
+  .courseware-rubric-preview__indicator-title {
+    background: var(--yts-hover) !important;
+    border-color: var(--yts-border) !important;
+  }
+
+  .courseware-rubric-preview__indicator-dot {
+    background: var(--yts-accent) !important;
+  }
+
+  .courseware-rubric-preview__levels,
+  .courseware-rubric-preview__level {
+    background: transparent !important;
+    border-color: var(--yts-border) !important;
+  }
+
+  .courseware-rubric-preview__grade-title span,
+  .courseware-rubric-preview__grade-description {
+    color: var(--yts-text-2) !important;
+  }
+
+  .courseware-rubric-preview__grade-divider {
+    background: var(--yts-border) !important;
+  }
+
+  .student-achievement__dropbar {
+    background: var(--yts-surface) !important;
+    border: 1px dashed var(--yts-border-strong) !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+  }
+
+  .student-achievement__dropbar-copy,
+  .student-achievement__dropbar-copy > * {
+    color: var(--yts-text-2) !important;
+  }
+
+  .student-achievement__folder-btn {
+    background: var(--yts-raised) !important;
+    border: 1px solid var(--yts-border-strong) !important;
+    box-shadow: none !important;
+    color: var(--yts-text) !important;
+  }
+
+  .student-achievement__folder-btn > * {
+    color: inherit !important;
+  }
+
+  .student-achievement__folder-btn:hover {
+    background: var(--yts-accent-soft) !important;
+    border-color: var(--yts-accent) !important;
+    color: var(--yts-accent) !important;
+  }
+
+  /* 截止时间是这一条里最要紧的，排第一个的胶囊给强调色 */
+  .student-task-meta > span:first-child {
+    background: var(--yts-accent-soft) !important;
+    color: var(--yts-accent) !important;
+    font-weight: 600 !important;
+  }
+
+  /* 插件补的「标记为已交」：跟面板里别的内容对齐，不要贴着边 */
+  .yts-mark-bar {
+    margin: 14px 22px 4px;
+  }
+
+  .student-task-tabs nav button.is-active {
+    border-bottom-color: var(--yts-accent) !important;
+  }
 }
-
-/* 根容器 PCTaskBox 自带 padding: 0.5px 0 22px —— 页面最下端那 22px 是纯空白，
-   不带任何信息，还从列表区扣掉 22px 高度。底部归零，顶部 0.5px 是平台防 margin
-   塌陷用的，保留。 */
-html.yts-frame.yts-on.yts-route-task [class*="PCTaskBox___"] {
-  padding-bottom: 0 !important;
-}
-
-
 
 /* =====================================================================
  * 板块之间的衔接：页签方向滑动 / 筛选排序翻页的 FLIP / 数字跳动
  * ===================================================================== */
-
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"] {
-  position: relative;
-}
 
 /* 页签切换：旧分组朝反方向滑出，新分组从另一侧滑进来（--yts-dir 由 JS 给） */
 html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"].yts-list-out {
@@ -2861,10 +2769,6 @@ html.yts-on[data-yts-motion="lite"] .yts-chip-ind {
   transition: opacity 160ms ease !important;
 }
 
-html.yts-on[data-yts-motion="lite"] .yts-nav-slider.is-moving {
-  animation: none !important;
-}
-
 html.yts-on[data-yts-motion="lite"] .yts-list-in,
 html.yts-on[data-yts-motion="lite"] .yts-flip-in,
 html.yts-on[data-yts-motion="lite"] .yts-page-enter,
@@ -2884,7 +2788,6 @@ html.yts-on[data-yts-motion="lite"] .yts-page-leave {
     transition: opacity 160ms ease !important;
   }
 
-  html.yts-on .yts-nav-slider.is-moving,
   html.yts-on .yts-list-in,
   html.yts-on .yts-flip-in,
   html.yts-on .yts-page-enter,
