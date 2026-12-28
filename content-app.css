@@ -1105,6 +1105,17 @@ html.yts-on.yts-route-exam [class*="_rich-content_"] {
   color: var(--yts-text) !important;
 }
 
+/* 题干里的表格是白底，深色下字被提亮后就看不见了 */
+html.yts-on.yts-dark.yts-route-exam [class*="_rich-content_"] :is(td, th) {
+  background: transparent !important;
+  border-color: var(--yts-border-strong) !important;
+  color: var(--yts-text) !important;
+}
+
+html.yts-on.yts-dark.yts-route-exam [class*="_rich-content_"] :is(th, tr:first-child > td) {
+  background: var(--yts-hover) !important;
+}
+
 html.yts-on.yts-route-exam [class*="_question-card-view-button_"] {
   background: var(--yts-surface) !important;
   border-color: var(--yts-border) !important;
@@ -1867,6 +1878,11 @@ html.yts-on.yts-route-future [class*="universities_header-"] {
   border: 0 !important;
   border-bottom: 1px solid var(--yts-border) !important;
   border-radius: 12px 12px 0 0 !important;
+}
+
+/* 右侧固定列和空表格各有一条写死的浅灰竖线 */
+html.yts-on.yts-route-future [class*="ShortlistTable_"] :is(.ant-table-cell-fix-right-first, .ant-table-expanded-row-fixed)::after {
+  border-color: var(--yts-border) !important;
 }
 
 html.yts-on.yts-route-future [class*="ShortlistTable_btn-"] {
