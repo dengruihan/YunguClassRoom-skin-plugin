@@ -1948,6 +1948,11 @@ html.yts-top.yts-on.yts-route-detail .student-task-publisher {
 }
 
 /* 得分率：平台只给「4.5 / 5」，这里补百分比 + 进度条（只有数值分才有） */
+/* 平台把得分写死成深蓝，深色下看不见 */
+html.yts-top.yts-on.yts-route-detail .student-task-feedback__score {
+  color: var(--yts-text) !important;
+}
+
 html.yts-top.yts-on.yts-route-detail .yts-score-rate {
   display: inline-flex;
   align-items: center;

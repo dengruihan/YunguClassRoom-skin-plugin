@@ -885,9 +885,14 @@ html.yts-on.yts-route-portfolio [class*="index_blurBackImg-"] {
   border-radius: 10px !important;
 }
 
-/* 缩略图后面还有一层没有类名的浅灰底板 */
+/* 卡片里没有类名的几层自带浅灰底板：透出卡片本身，不要一块深一块浅 */
 html.yts-on.yts-route-portfolio [class*="index_archivesCard-"] div:not([class]) {
-  background: var(--yts-bg) !important;
+  background: transparent !important;
+}
+
+/* 搜索框的放大镜写死成深蓝，深色下看不见 */
+html.yts-on.yts-route-portfolio [class*="index_headerBox-"] :is(.anticon-search, .ant-input-suffix) {
+  color: var(--yts-text-3) !important;
 }
 
 html.yts-on.yts-route-portfolio [class*="index_blurBackImg-"] img {
@@ -1859,6 +1864,7 @@ html.yts-on.yts-route-future [class*="StuCard_checkTxt-"] {
 html.yts-on.yts-route-future [class*="ShortlistTable_header-"],
 html.yts-on.yts-route-future [class*="universities_header-"] {
   background: var(--yts-hover) !important;
+  border: 0 !important;
   border-bottom: 1px solid var(--yts-border) !important;
   border-radius: 12px 12px 0 0 !important;
 }
@@ -3235,6 +3241,23 @@ html.yts-on.yts-dark.yts-route-notice [class*="index_cardContent-"] {
 
 html.yts-on.yts-dark.yts-route-notice [class*="index_cardMeta-"] {
   color: var(--yts-text-3) !important;
+}
+
+/* 未读竖条、「查看反馈」、「一键已读」是平台写死的青色，换成插件的强调色 */
+html.yts-on.yts-dark.yts-route-notice [class*="index_unreadBar-"] {
+  background: var(--yts-accent) !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_cardAction-"] {
+  background: var(--yts-accent-soft) !important;
+  color: var(--yts-accent) !important;
+  box-shadow: none !important;
+}
+
+html.yts-on.yts-dark.yts-route-notice [class*="index_markAllButton-"] {
+  background: var(--yts-hover) !important;
+  border-color: var(--yts-border) !important;
+  color: var(--yts-text) !important;
 }
 
 /* 图标：更新类是蓝的，需要注意是橙的 */
