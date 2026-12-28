@@ -598,14 +598,13 @@
       const short = /(\d{1,2})[-/.](\d{1,2})/.exec(text);
       if (!short) return null;
       mo = +short[1]; d = +short[2];
-      // 站点只写到月日：取离北京时间的今天最近的那一年。跨年前后两个方向都要管——
-      // 12 月看「01-05」是明年的，1 月看「12-30」是去年的（已经逾期）
+      // 平台只有「今年」的日期才省略年份（往年、明年的都带年份，实测接口数据如此），
+      // 所以没写年份就是北京时间的今年，哪怕已经过去大半年。
+      // 唯一的例外：页面开着跨了年，卡片上还是去年写的「12-30」，按今年算会变成快一年之后
       const today = new Date(Date.now() + BJ);
       y = today.getUTCFullYear();
       const todayTs = Date.UTC(y, today.getUTCMonth(), today.getUTCDate());
-      const gap = Date.UTC(y, mo - 1, d) - todayTs;
-      if (gap < -180 * DAY) y += 1;
-      else if (gap > 180 * DAY) y -= 1;
+      if (Date.UTC(y, mo - 1, d) - todayTs > 330 * DAY) y -= 1;
     }
     const time = /(\d{1,2}):(\d{2})/.exec(text);
     const hh = time ? +time[1] : 23;
