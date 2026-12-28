@@ -1223,6 +1223,7 @@ html.yts-on.yts-route-schoolcal [class*="calendarScrollContainer___"] > [class*=
 /* ---------- 表头：吸顶 ---------- */
 html.yts-on.yts-route-schoolcal [class*="colTitle___"] {
   background: var(--yts-surface) !important;
+  border-top-color: transparent !important;
   border-bottom: 1px solid var(--yts-border) !important;
   color: var(--yts-text-2) !important;
   font-size: 12.5px !important;
@@ -1540,6 +1541,7 @@ html.yts-on.yts-route-behavior [class*="reportTimeSelect_quickTimes-"] {
 
 html.yts-on.yts-route-behavior [class*="reportTimeSelect_quickTime-"] {
   border-radius: 6px !important;
+  border-right-color: transparent !important; /* 平台的浅灰分隔线，深色下是一道道白边 */
   color: var(--yts-text-2) !important;
 }
 
