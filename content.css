@@ -937,7 +937,7 @@ html.yts-frame.yts-on.yts-route-task {
   }
 
   /* 没有分组标题的页签，第一条上面不画线 */
-  [class*="taskContent___"] > div:first-child [class*="studentTabCardBox___"]::before {
+  [class*="taskContent___"] > div:first-child:not([class*="studentSortCard___"]) [class*="studentTabCardBox___"]::before {
     content: none;
   }
 

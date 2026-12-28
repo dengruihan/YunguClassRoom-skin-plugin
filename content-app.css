@@ -51,7 +51,7 @@ html.yts-top.yts-on.yts-route-task [class*="PcParentStudentLayout_main-"] {
 
 /* ---------- 侧栏 ---------- */
 html.yts-on {
-  --yts-sb-max: 88px;
+  --yts-sb-max: 96px;
 }
 
 html.yts-on [class*="PcParentStudentLayout_sidebar-"] {
