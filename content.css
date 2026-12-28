@@ -2577,6 +2577,7 @@ html.yts-top.yts-on.yts-route-detail {
 
   .courseware-rubric-preview__grade-divider {
     background: var(--yts-border) !important;
+    border-color: transparent !important;
   }
 
   .student-achievement__dropbar {
@@ -2622,6 +2623,12 @@ html.yts-top.yts-on.yts-route-detail {
 
   .student-task-tabs nav button.is-active {
     border-bottom-color: var(--yts-accent) !important;
+  }
+
+  /* 平台自己也画了一条选中线，两条叠在一起 */
+  .student-task-tabs nav button::before,
+  .student-task-tabs nav button::after {
+    content: none !important;
   }
 }
 
