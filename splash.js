@@ -51,7 +51,9 @@
       return true;
     }
     if (every === 'daily') {
-      const today = new Date().toISOString().slice(0, 10);
+      // 按本机日期算「一天」：toISOString 是 UTC，北京时间早上 8 点前会算成昨天
+      const d = new Date();
+      const today = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
       try {
         if (localStorage.getItem(LAST) === today) return false;
         localStorage.setItem(LAST, today);

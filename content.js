@@ -598,11 +598,14 @@
       const short = /(\d{1,2})[-/.](\d{1,2})/.exec(text);
       if (!short) return null;
       mo = +short[1]; d = +short[2];
-      // 站点只写到月日：比北京时间的今天早半年以上的，按明年处理
+      // 站点只写到月日：取离北京时间的今天最近的那一年。跨年前后两个方向都要管——
+      // 12 月看「01-05」是明年的，1 月看「12-30」是去年的（已经逾期）
       const today = new Date(Date.now() + BJ);
       y = today.getUTCFullYear();
       const todayTs = Date.UTC(y, today.getUTCMonth(), today.getUTCDate());
-      if (todayTs - Date.UTC(y, mo - 1, d) > 180 * DAY) y += 1;
+      const gap = Date.UTC(y, mo - 1, d) - todayTs;
+      if (gap < -180 * DAY) y += 1;
+      else if (gap > 180 * DAY) y -= 1;
     }
     const time = /(\d{1,2}):(\d{2})/.exec(text);
     const hh = time ? +time[1] : 23;
@@ -614,7 +617,7 @@
   function describe(ts, now) {
     const diff = ts - now;
     const abs = Math.abs(diff);
-    const mins = Math.round(abs / 60000);
+    const mins = Math.floor(abs / 60000); // 不能四舍五入：59.5 分会进到 60，落进「0 小时」
     const hours = Math.floor(abs / 3600000);
     const days = Math.floor(abs / DAY);
     let label;
@@ -1419,7 +1422,7 @@
 
   function renderMerge() {
     if (!bar || !parts || !parts.mergeSort) return;
-    const list = course.list || [];
+    const list = courseOptions();
     const courseItems = ['course:'].concat(list.map((n) => 'course:' + n));
     const sortItems = SORTS.map((s) => 'sort:' + s.key);
     const dirItems = ['dir:desc', 'dir:asc'];
@@ -1716,13 +1719,17 @@
     }
     const p = paramsOf(st);
     const sig = sigOf(p);
-    if (course.sig === sig && course.list.length) return;
     if (!isSortableTab()) {
-      course.list = domCourses();
-      course.sig = sig;
-      renderCourse();
+      // 卡片是陆续画出来的，刚切页签时 DOM 里还是上一个页签的卡片：每次都对一遍，不能只取一次
+      const list = domCourses();
+      if (course.sig !== sig || course.list.join('|') !== list.join('|')) {
+        course.list = list;
+        course.sig = sig;
+        renderCourse();
+      }
       return;
     }
+    if (course.sig === sig && course.list.length) return;
     if (course.loading) return;
     course.loading = true;
     const done = (list) => {
@@ -1741,6 +1748,12 @@
     }
   }
 
+  // 下拉里的课程：当前选中的那门即使不在这个页签里也要列出来，否则下拉会显示成空白
+  function courseOptions() {
+    const list = course.list || [];
+    return state.course && list.indexOf(state.course) < 0 ? list.concat(state.course) : list;
+  }
+
   function setCourse(name) {
     const v = cleanCourse(name);
     if (state.course === v) return;
@@ -1754,7 +1767,7 @@
 
   function renderCourse() {
     if (!parts || !parts.course) return;
-    const list = course.list || [];
+    const list = courseOptions();
     if (parts.courseWrap.hidden !== !list.length) parts.courseWrap.hidden = !list.length;
     const sig = list.join('|');
     if (parts.course.dataset.sig !== sig) {
@@ -1894,7 +1907,8 @@
       // 筛选只对「待完成」有意义
       state.filter = 'all';
       if (root.dataset.ytsFilter && root.dataset.ytsFilter !== 'all') root.dataset.ytsFilter = 'all';
-      if (emptyEl) emptyEl.hidden = true;
+      // 已交 / 已归档：按课程筛完一项都没有时，提示要留着
+      if (emptyEl) emptyEl.hidden = !(sort.owning && state.course && sort.total === 0);
     }
   }
 
@@ -2134,7 +2148,8 @@
   const INK_TAGS = { SCRIPT: 1, STYLE: 1, SVG: 1, PATH: 1, IMG: 1, CANVAS: 1, IFRAME: 1, NOSCRIPT: 1 };
   let inkTimer = 0;
 
-  function lumOf(rgb) {
+  // 名字要和后面巡检用的 lumOf(颜色字符串) 错开：同名函数会互相覆盖
+  function lumRgb(rgb) {
     return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
   }
 
@@ -2150,7 +2165,7 @@
     for (let i = 0; i < 20 && n && n.nodeType === 1; i++) {
       const cs = getComputedStyle(n);
       const rgb = parseRgb(cs.backgroundColor);
-      if (rgb && alphaOf(cs.backgroundColor) > 0.4 && lumOf(rgb) > 0.6) return true;
+      if (rgb && alphaOf(cs.backgroundColor) > 0.4 && lumRgb(rgb) > 0.6) return true;
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return true;
       n = n.parentElement;
     }
@@ -2166,7 +2181,7 @@
     const d = max - min;
     const l = (max + min) / 2;
     const s = d / (1 - Math.abs(2 * l - 1) || 1);
-    const L = lumOf(rgb);
+    const L = lumRgb(rgb);
     if (s < 0.18) return L < 0.18 ? 'text' : 'text2';
     let h;
     if (max === r) h = ((g - b) / d) % 6;
@@ -2204,7 +2219,7 @@
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
       const rgb = parseRgb(cs.color);
-      if (!rgb || lumOf(rgb) > 0.34) continue;
+      if (!rgb || lumRgb(rgb) > 0.34) continue;
       if (hasLightBackdrop(el)) continue;
       el.dataset.ytsInk = inkTokenFor(rgb);
     }
@@ -2458,7 +2473,8 @@
     const mU = /[?&]studentUserId=([^&]+)/.exec(url);
     if (mS) xq.semId = mS[1];
     if (mU) xq.uid = mU[1];
-    const key = list.map((r) => r.courseId).join(',');
+    // 学期也算进签名：两个学期的课程可能完全一样，成绩组成不能沿用上学期的
+    const key = xq.uid + '|' + xq.semId + '|' + list.map((r) => r.courseId).join(',');
     if (key !== xq.courseKey) {
       xq.courseKey = key;
       xq.open = {};
@@ -2473,7 +2489,11 @@
   // 或者这个 frame 里没有桥），4 秒后按同样的参数自己取一次。
   function xqAsk() {
     setTimeout(() => {
-      if (xq.rows || !state.enabled || routeOf() !== 'academic') return;
+      if (xq.rows) return;
+      if (!state.enabled || routeOf() !== 'academic') {
+        xq.asked = false; // 中途离开了：下次再进来要重新等
+        return;
+      }
       xqFetchSelf();
     }, 4000);
   }
@@ -2598,8 +2618,9 @@
   }
 
   function xqCompFetch(cid) {
-    if (xq.comp[cid]) return;
-    xq.comp[cid] = { state: 'loading', cats: [] };
+    if (xq.comp[cid] && xq.comp[cid].state !== 'err') return; // 上次读取失败的，再展开时重试
+    const slot = { state: 'loading', cats: [] };
+    xq.comp[cid] = slot;
     const j = (u) => fetch(u, { credentials: 'include' }).then((r) => r.json());
     xqIds()
       .then(() => {
@@ -2612,6 +2633,7 @@
         ]);
       })
       .then((res) => {
+        if (xq.comp[cid] !== slot) return; // 等的时候换了学期：这份结果作废
         const info = res[0] && res[0].content ? res[0].content : null;
         const comp = res[1] || null;
         const cats = comp && Array.isArray(comp.content) ? comp.content : null;
@@ -2626,7 +2648,7 @@
         };
       })
       .catch(() => {
-        xq.comp[cid] = { state: 'err', cats: [] };
+        if (xq.comp[cid] === slot) xq.comp[cid] = { state: 'err', cats: [] };
       })
       .then(() => {
         xq.compVer++;
@@ -3319,7 +3341,8 @@
     }
     b.classList.remove('yts-notice-zero');
     const t = String(n);
-    if ((b.textContent || '').trim() !== t) b.textContent = t;
+    // 只改文本节点的值：换掉 React 手里的节点，之后来的新消息就写不进来了
+    if ((b.textContent || '').trim() !== t) setDeadlineText(b, t);
   }
 
   // 对账：以 /api/messageCenter/count 的真实未读数为准，再修正徽标。
@@ -3973,7 +3996,8 @@
     const list = m.events.filter((e) => e.col >= 0);
     list.sort((a, b) => (a.col - b.col) || ((startOf(a) || 0) - (startOf(b) || 0)));
 
-    const occ = m.cols.map(() => new Array(slots).fill(false));
+    // 每个半小时格被哪一格占着（记合并区最上面那格的序号，-1 是空）
+    const occ = m.cols.map(() => new Array(slots).fill(-1));
     const cellText = {};
     const merges = [];
     list.forEach((ev) => {
@@ -3986,16 +4010,17 @@
       const d = ev.col;
       const text = [ev.title, ev.time, ev.room].filter(Boolean).join('\n');
       let free = true;
-      for (let i = s0; i < e0; i++) if (occ[d][i]) { free = false; break; }
+      for (let i = s0; i < e0; i++) if (occ[d][i] >= 0) { free = false; break; }
       if (free) {
-        for (let i = s0; i < e0; i++) occ[d][i] = true;
+        for (let i = s0; i < e0; i++) occ[d][i] = s0;
         cellText[d + ':' + s0] = text;
         if (e0 - s0 > 1) merges.push(xCol(d + 2) + (s0 + 3) + ':' + xCol(d + 2) + (e0 + 2));
       } else {
         let put = -1;
-        for (let i = s0; i < e0; i++) if (!occ[d][i]) { put = i; break; }
-        if (put < 0) put = s0;
-        occ[d][put] = true;
+        for (let i = s0; i < e0; i++) if (occ[d][i] < 0) { put = i; break; }
+        // 时段全被占了：并进占着它的那一格。合并单元格只有最上面那格的字看得见
+        if (put < 0) put = occ[d][s0];
+        else occ[d][put] = put;
         const k = d + ':' + put;
         cellText[k] = cellText[k] ? cellText[k] + '\n—\n' + text : text;
       }
@@ -4377,7 +4402,7 @@
    *    传完点平台自己的提交按钮 —— 提交逻辑还是平台的，不自己拼提交接口。
    * ===================================================================== */
   const PASTE_INPUT = '.student-achievement__upload-types label[data-kind="file"] input[type="file"]';
-  const mark = { info: null, uid: '', busy: false };
+  const mark = { info: null, uid: '', busy: false, armAt: 0, armPub: '', armTimer: 0 };
   const paste = { busy: false };
 
   function markOnData(payload) {
@@ -4441,7 +4466,7 @@
       btn.type = 'button';
       btn.className = 'yts-mark-btn';
       btn.textContent = '标记为已交';
-      btn.addEventListener('click', () => { markRun(btn); });
+      btn.addEventListener('click', () => { markClick(btn); });
       bar.appendChild(btn);
       const tip = doc.createElement('span');
       tip.className = 'yts-mark-tip';
@@ -4463,6 +4488,34 @@
         mark.uid = uid;
         return uid;
       });
+  }
+
+  // 标记之后撤不回来，所以要点两次：第一次只是问一句，6 秒内再点才真的提交。
+  // 两次之间至少隔 0.6 秒，手快双击不算确认；换了任务也要重新问。
+  function markClick(btn) {
+    if (mark.busy) return;
+    const now = Date.now();
+    const pub = mark.info ? String(mark.info.pub) : '';
+    const armed = mark.armAt && mark.armPub === pub && now - mark.armAt < 6000;
+    if (armed && now - mark.armAt < 600) return;
+    clearTimeout(mark.armTimer);
+    if (armed) {
+      markDisarm(btn);
+      markRun(btn);
+      return;
+    }
+    mark.armAt = now;
+    mark.armPub = pub;
+    btn.classList.add('is-armed');
+    btn.textContent = '确认标记？再点一次';
+    mark.armTimer = setTimeout(() => { markDisarm(btn); }, 6000);
+  }
+
+  function markDisarm(btn) {
+    mark.armAt = 0;
+    mark.armPub = '';
+    btn.classList.remove('is-armed');
+    btn.textContent = '标记为已交';
   }
 
   function markRun(btn) {

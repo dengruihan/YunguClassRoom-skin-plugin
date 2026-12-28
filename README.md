@@ -1,10 +1,10 @@
 # 云谷任务 · 换肤（YunguClassRoom Skin Plugin）
 
-一个 Chrome 扩展，只在**你自己的浏览器本地**给「云谷课堂」重新排版和配色：毛玻璃 + 连续曲率圆角的 Notion 风界面、任务倒计时与紧急度、课程筛选、跟随系统的深色模式、已交任务排序、学校校历重排与导出，外加一个统一的设置页。不上传任何数据，不额外发请求。
+一个 Chrome 扩展，只在**你自己的浏览器本地**给「云谷课堂」重新排版和配色：毛玻璃 + 连续曲率圆角的 Notion 风界面、任务倒计时与紧急度、课程筛选、跟随系统的深色模式、已交任务排序、学校校历重排与导出，外加一个统一的设置页。只和云谷课堂自己的接口通信，不把数据发给第三方。
 
-> A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — Notion-style cards, countdowns, system-following dark mode, task sorting, and a unified settings page. Everything runs locally; nothing is uploaded.
+> A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — Notion-style cards, countdowns, system-following dark mode, task sorting, and a unified settings page. It only talks to 云谷课堂's own servers; no data is sent to third parties.
 
-**当前版本：v2.6.0** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
+**当前版本：v2.6.1** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
 
 ---
 
@@ -75,7 +75,8 @@
 
 ## 隐私
 
-- 所有样式与逻辑都在本机完成，**不上传任何数据**
+- 所有样式与逻辑都在本机运行，**不会把任何数据发给第三方**
+- 排序、课程筛选、成绩组成、未读数等功能会用你自己的登录状态，向云谷课堂自己的接口多发一些读取请求；只有你主动提交作业、标记已交或改账号设置时才会写入
 - 权限只有 `storage`（存你的偏好设置），加上对云谷课堂几个域名的访问权限（用于改样式、读你自己的任务数据）
 - 账号相关操作直接调用云谷课堂自己的页面和接口
 
