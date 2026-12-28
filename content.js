@@ -3327,6 +3327,46 @@
     scoreRate.sig = sig;
   }
 
+  /* ---------- 任务详情页的时间 ---------- */
+  // 详情页顶上的「截止时间」和标题下的「发布于」也是平台按北京时间写的。设置选了「电脑时区」
+  // 时跟着换算，和任务列表写的是同一个时刻。只认「年-月-日 时:分」这一段，前后的文案
+  // （中英文都有）原样留着；只改 nodeValue、不换节点，原文记在 WeakMap 里，切回来或关掉插件时还原。
+  // 老师写在正文里的时间不归平台管，不动。
+  const DETAIL_TIME = /\d{4}[-/.]\d{1,2}[-/.]\d{1,2} +\d{1,2}:\d{2}/;
+  const detailTimes = new WeakMap(); // 文本节点 → { raw 平台原文, shown 我们写上去的 }
+
+  function detailTimeNodes() {
+    const out = [];
+    doc.querySelectorAll('.student-task-meta > span, .student-task-publisher').forEach((el) => {
+      el.childNodes.forEach((n) => { if (n.nodeType === 3) out.push(n); });
+    });
+    return out;
+  }
+
+  function detailTimesEnsure() {
+    const local = useLocalTz();
+    detailTimeNodes().forEach((n) => {
+      const cur = n.nodeValue || '';
+      const rec = detailTimes.get(n);
+      // 和我们写的对不上，说明平台自己改过这段文字（React 复用节点换任务），以新文字为准
+      const raw = rec && rec.shown === cur ? rec.raw : cur;
+      const want = local
+        ? raw.replace(DETAIL_TIME, (m) => localDeadlineText(m, parseDeadline(m)) || m)
+        : raw;
+      if (want === raw) detailTimes.delete(n);
+      else detailTimes.set(n, { raw: raw, shown: want });
+      if (cur !== want) n.nodeValue = want;
+    });
+  }
+
+  function detailTimesRemove() {
+    detailTimeNodes().forEach((n) => {
+      const rec = detailTimes.get(n);
+      if (rec && rec.shown === n.nodeValue) n.nodeValue = rec.raw;
+      detailTimes.delete(n);
+    });
+  }
+
   /* ---------- 任务详情页：把正文里的链接认出来（蓝色 + 左侧 icon + 新开标签页） ---------- */
   // 平台正文里的 <a> 没有 target，颜色和正文一样、也没有下划线，点一下就把详情页整个跳走；
   // 直接粘进来的裸链接更只是一段普通文字。这里统一打上 data-yts-link：颜色和左侧 icon 交给
@@ -5603,6 +5643,7 @@
       pageCancel();
       xqRemove();
       scoreRateRemove();
+      detailTimesRemove();
       linkifyRemove();
       markRemove();
       removePopoverRow();
@@ -5639,6 +5680,7 @@
         pageCancel();
         markAccents(doc.querySelector('.student-task-rich-text'));
         scoreRateEnsure();
+        detailTimesEnsure();
         linkifyDetail();
         markEnsure();
       }

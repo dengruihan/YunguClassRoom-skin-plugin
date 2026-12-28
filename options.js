@@ -120,7 +120,7 @@
     segSet('tzSeg', settings.tz);
     segSet('langSeg', lang);
     $('tzHint').textContent = settings.tz === 'local'
-      ? '截止时间换算成 ' + localTzLabel() + '，日期列和倒计时跟着一起变'
+      ? '截止时间换算成 ' + localTzLabel() + '，任务列表和任务详情一起变'
       : '和平台写的截止时间一致';
     document.documentElement.dataset.theme = effectiveDark(settings.theme) ? 'dark' : 'light';
     $('motionHint').textContent = reduceMq.matches
