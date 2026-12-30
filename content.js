@@ -5802,6 +5802,8 @@
     scanNative();
   }
 
+  const textSize = (el) => (el.textContent || '').replace(/\s+/g, '').length + el.getElementsByTagName('img').length * 20;
+
   function pageCheck() {
     if (!page.on) {
       if (page.timer) { clearInterval(page.timer); page.timer = 0; }
@@ -5813,7 +5815,9 @@
     const now = Date.now();
     const waited = now - page.t0;
     const child = main ? main.firstElementChild : null;
-    const quiet = now - page.lastMut > 110;
+    // 盖着旧画面时换得勤没关系；第一次进的多等一拍，有的页面空一下才开始转圈
+    const snap = flow.cover && flow.cover.classList.contains('yts-ghost') ? flow.cover : null;
+    const quiet = now - page.lastMut > (snap ? 110 : 220);
     let ready = false;
     if (!child) {
       ready = waited > 4000; // 什么都没有：不等了
@@ -5824,6 +5828,8 @@
       // 有轮询之类一直不停的请求：内容在、加载态没了，就不等它
       if (!ready && waited > 1500 && now - page.lastMut > 500 && !hasLoading(main)) ready = true;
     }
+    // 真内容比旧画面少一大截：还有东西没到，先别掀开，不然会先缺一块再补上
+    if (ready && snap && child && waited < 2500 && textSize(main) < textSize(snap) * 0.8) ready = false;
     if (waited > (page.first ? 2800 : COVER_CAP)) ready = true; // 硬上限：再慢也把页面交出来
     if (ready) pageReveal(child);
   }
