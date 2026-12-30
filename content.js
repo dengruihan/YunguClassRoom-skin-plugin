@@ -5513,9 +5513,12 @@
 
   // 亮出来的这份有点旧：后面悄悄加载一份新的，好了原位换上。用户已经动手了就不换
   function keepRefresh(rec, force) {
+    if (Date.now() - (rec.again || 0) < 8000) return; // 已经在换了
+    rec.again = Date.now();
     const fresh = keepNew(rec.src, null);
     fresh.el.style.cssText = rec.el.style.cssText;
     fresh.onready = () => {
+      rec.again = 0;
       if (flow.active !== rec || (rec.touched && !force)) { keepDrop(fresh); return; }
       keepHide(rec);
       keepShow(fresh);
@@ -5613,9 +5616,11 @@
 
   // 点了侧栏 / 二级栏：抢在平台卸载旧内容之前（捕获阶段）把它留下来
   function navGrab(e) {
-    if (!isTop || !state.enabled || !doc.body || motionLevel() === 'off') return;
+    if (!isTop || !state.enabled || !doc.body) return;
     const b = e.target && e.target.closest ? e.target.closest('button, a') : null;
     if (!b || !b.closest('[class*="PcParentStudentLayout_"]') || b.closest('[class*="PcParentStudentLayout_content-"]')) return;
+    if (navAgain(b)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (motionLevel() === 'off') return;
     const y = b.getBoundingClientRect().top;
     const act = doc.querySelector('.yts-nav-slider.is-in');
     const side = !b.closest('[class*="secondaryBar-"]');
@@ -5649,6 +5654,49 @@
       // 点的是当前板块，什么都没换：撤掉
       if (flow.out === g) { flow.out = null; g.remove(); }
     }, 500);
+  }
+
+  // 平台先换好内容，hashchange 事件要晚几帧才到。等它的话，新板块会先按旧板块的样式画几帧再跳。
+  // 所以内容一动就看一眼地址，赶在画出来之前把板块换过去
+  function navSync() {
+    if (!state.enabled || pageKey() === page.key) return;
+    syncRoute();
+    pageStart(false);
+  }
+
+  /* 再点一次当前板块的图标：平台自己的做法是 location.reload()，整个网站从头加载。
+   * 改成只把这个板块悄悄换一份新的；不是 iframe 的板块没法单独重载，回到顶部就好。 */
+  function navAgain(b) {
+    if (!b.matches('[class*="navButtonActive-"], [class*="secondaryMenuItemActive-"]')) return false;
+    if (page.on) return true;
+    const rec = flow.active;
+    if (rec) { keepRefresh(rec, true); return true; }
+    const n = flow.native;
+    if (n && n.isConnected && n.offsetWidth) {
+      if (flow.frames.some((f) => Date.now() - (f.again || 0) < 8000)) return true;
+      const src = absUrl(n.getAttribute('src') || '');
+      const key = page.key;
+      const a = contentEl().getBoundingClientRect();
+      const c = n.getBoundingClientRect();
+      const fresh = keepNew(src, [c.left - a.left, c.top - a.top, a.right - c.right, a.bottom - c.bottom].map((v) => Math.round(v)));
+      fresh.again = Date.now();
+      fresh.onready = () => {
+        fresh.again = 0;
+        if (page.key !== key || flow.active || flow.native !== n) { keepDrop(fresh); return; }
+        keepShow(fresh);
+        if (motionLevel() !== 'off') fresh.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' });
+        setTimeout(() => {
+          if (flow.active !== fresh || !n.isConnected) return;
+          n.dataset.ytsIdle = src;
+          n.src = 'about:blank';
+        }, 220);
+      };
+      return true;
+    }
+    const main = contentEl();
+    const smooth = motionLevel() === 'full' ? 'smooth' : 'auto';
+    if (main) [main].concat(Array.from(main.querySelectorAll('*')).filter((x) => x.scrollTop > 0)).forEach((x) => x.scrollTo({ top: 0, behavior: smooth }));
+    return true;
   }
 
   function pageStart(first) {
@@ -5748,6 +5796,12 @@
     pageDone();
     // 盖着的是同一页的旧画面：原位换上，不再升一遍
     if (child && !fromSnap) playIn(child);
+    // 里面自己的入场动画（数字增长、条目依次出现）已经在旧画面里有结果了，直接到终点
+    if (child && fromSnap && child.getAnimations) {
+      child.getAnimations({ subtree: true }).forEach((a) => {
+        try { if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish(); } catch (e) { /* 忽略 */ }
+      });
+    }
     dropCover(false);
   }
 
@@ -6655,7 +6709,7 @@
 
   new MutationObserver(() => {
     page.lastMut = Date.now();
-    if (isTop && page.boot) { bar2Scan(); scanNative(); }
+    if (isTop && page.boot) { navSync(); bar2Scan(); scanNative(); }
     schedule();
   }).observe(doc, { childList: true, subtree: true, characterData: true });
   window.addEventListener('hashchange', () => { syncRoute(); pageStart(false); schedule(); });
