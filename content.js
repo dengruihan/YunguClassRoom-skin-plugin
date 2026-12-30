@@ -5658,6 +5658,13 @@
     if (dv.el) dvClose(true);
     const prev = page.key;
     page.key = key;
+    // 去的板块有二级栏、但平台还没装上：高度先留出来，等它装上时内容不用往下挪
+    if (!bar2.ghost && !bar2El() && BAR_ROUTES.indexOf(routeOf()) >= 0) {
+      root.style.setProperty('--yts-bar-h', '51px');
+      root.classList.add('yts-bar-hold');
+      clearTimeout(bar2.timer);
+      bar2.timer = setTimeout(() => bar2Free(false), 2500);
+    }
     // 去的板块没有二级栏：不用占着
     if (BAR_ROUTES.indexOf(routeOf()) < 0 && /^#\/(task|calendar|schoolcalendar|student\/course|studentTargetDetail|archives|treasureChest)/.test(location.hash)) bar2Free(false);
     page.first = !!first;
