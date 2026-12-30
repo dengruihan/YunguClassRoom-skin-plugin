@@ -1046,6 +1046,14 @@
       schedule();
       return;
     }
+    if (msg.name === 'net') {
+      net.busy = !!(msg.payload && msg.payload.busy);
+      return;
+    }
+    if (msg.name === 'wrote') {
+      if (inDetailLayer()) frameTell('yts-dv-wrote');
+      return;
+    }
     if (msg.name === 'overview') {
       xqOnData(msg.payload);
       return;
@@ -5154,43 +5162,472 @@
     for (let i = 0; i < SLIDERS.length; i++) syncSlider(SLIDERS[i]);
   }
 
-  /* ---------- 页面切换：旧内容淡出，新内容就绪后升起 ---------- */
-  // 外壳的 main.content 切页时不重建，只换里面的子节点：离场动画挂在旧子节点上，
-  // 新子节点先被 .yts-page-pending 藏住，等「就绪」再揭幕。
-  // 就绪 = 子节点在 + 没有加载态 + DOM 静默 120ms + （有 iframe 的话）iframe 回报就绪。
-  const page = { on: false, boot: false, t0: 0, timer: 0, lastMut: 0 };
+  /* ---------- 页面切换：不露加载过程 ---------- */
+  // 平台切板块时先把旧内容整个卸掉，再从头加载新的：学习 / 任务 / 日程 / 评估练习是 iframe，
+  // 每次进入都整页重载；其余板块要等接口。中间那段空白和骨架屏就是「不流畅」的来源。
+  // 这里在内容区上面盖一层舞台（.yts-stage），切换全部在舞台上完成：
+  //   · iframe 板块：加载好的 iframe 留在舞台里不销毁，下次进入直接亮出来；常用的几个空闲时
+  //     先备好。平台自己新建的那个 iframe 用不上，置空，不会多加载一遍。
+  //   · 其余板块：离开时留一份画面，再进入先显示它，真内容就绪后原位换上。
+  //   · 都没有（本次打开后第一次进）：短暂显示占位块，就绪后换上。
+  // 旧内容在平台卸载之前就抢下来，才有东西可以淡出。
+  const page = { on: false, boot: false, t0: 0, timer: 0, lastMut: 0, key: '', dir: 1, first: false };
+  const flow = {
+    stage: null,
+    frames: [], // { el, src, ready, touched, at }
+    active: null, // 正在显示的那个 frames 成员
+    out: null, // 平台卸载前抢下来的旧画面
+    outAt: 0,
+    snaps: new Map(), // 板块 key → 画面
+    cover: null, // 真内容就绪前盖在上面的东西（画面或占位块）
+    native: null, // 平台自己的 iframe
+    nativeSrc: '',
+    warming: null,
+    warmQ: [],
+    ro: null,
+  };
+  const frameInfo = new WeakMap(); // 平台自己的 iframe → { ready, touched }
+  const FRAMES_KEY = 'yts-frames';
+  const KEEP_MAX = 6;
+  const STALE = 90000; // 留着的 iframe 超过这么久，亮出来的同时在后面换一份新的
+  const COVER_CAP = 8000;
+  // 空闲时先备好的板块。地址以平台实际用的为准（learnFrame 会记下来），对不上就不用
+  const WARM = {
+    '#/task': { src: '/umiTask#/task', inset: [0, 0, 0, 0] },
+    '#/student/course': { src: '/classroom/student/course', inset: [0, 0, 0, 0] },
+    '#/calendar': { src: '/newSchoolCalendar/#/index', inset: [0, 0, 0, 0] },
+    '#/mistakesCollection': { src: '/exam#/mistakesCollection/true', inset: [8, 2, 8, 1] },
+  };
+  let frameMap = null;
 
   function contentEl() {
-    return doc.querySelector('[class*="PcParentStudentLayout_content-"]');
+    return doc.querySelector('[class*="PcParentStudentLayout_content-"]:not(.yts-ghost)');
   }
 
-  function progressEl() {
-    const main = doc.querySelector('[class*="PcParentStudentLayout_main-"]');
-    if (!main) return null;
-    let el = main.querySelector(':scope > .yts-progress');
-    if (!el) {
-      el = doc.createElement('div');
-      el.className = 'yts-progress';
-      el.setAttribute('aria-hidden', 'true');
-      main.appendChild(el);
+  function pageKey() {
+    return (location.hash || '#/').split('?')[0];
+  }
+
+  function absUrl(u) {
+    try { return new URL(u, location.href).href; } catch (e) { return ''; }
+  }
+
+  function frames() {
+    if (frameMap) return frameMap;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(FRAMES_KEY) || 'null'); } catch (e) { saved = null; }
+    frameMap = Object.assign({}, WARM);
+    // 只认本站的路径，存坏了的不要
+    Object.keys(WARM).forEach((k) => {
+      const v = saved && saved[k];
+      if (v && typeof v.src === 'string' && /^\/[^/]/.test(v.src) && Array.isArray(v.inset) && v.inset.length === 4) frameMap[k] = v;
+    });
+    return frameMap;
+  }
+
+  function learnFrame(key, src, el) {
+    const main = contentEl();
+    if (!main || !key) return;
+    const m = main.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const inset = [r.left - m.left, r.top - m.top, m.right - r.right, m.bottom - r.bottom].map((n) => Math.max(0, Math.round(n)));
+    const u = new URL(src);
+    const val = { src: u.origin === location.origin ? u.pathname + u.search + u.hash : src, inset: inset };
+    const old = frames()[key];
+    if (old && old.src === val.src && old.inset.join() === inset.join()) return;
+    frameMap[key] = val;
+    if (!WARM[key]) return;
+    const save = {};
+    Object.keys(WARM).forEach((k) => { save[k] = frameMap[k]; });
+    try { localStorage.setItem(FRAMES_KEY, JSON.stringify(save)); } catch (e) { /* 隐私模式下忽略 */ }
+  }
+
+  /* 舞台：盖在内容区正上方，跟着它的位置走 */
+  function stageEl() {
+    if (flow.stage && flow.stage.isConnected) return flow.stage;
+    const s = doc.createElement('div');
+    s.className = 'yts-stage';
+    doc.body.appendChild(s);
+    flow.stage = s;
+    stageSync();
+    return s;
+  }
+
+  function stageSync() {
+    const main = contentEl();
+    if (!flow.stage || !main) return;
+    const r = main.getBoundingClientRect();
+    const sig = [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join();
+    if (flow.stage.dataset.sig !== sig) {
+      flow.stage.dataset.sig = sig;
+      const st = flow.stage.style;
+      st.left = r.left + 'px';
+      st.top = r.top + 'px';
+      st.width = r.width + 'px';
+      st.height = r.height + 'px';
     }
-    return el;
+    if (flow.ro && flow.ro.target !== main) { flow.ro.disconnect(); flow.ro = null; }
+    if (!flow.ro && typeof ResizeObserver === 'function') {
+      flow.ro = new ResizeObserver(stageSync);
+      flow.ro.target = main;
+      flow.ro.observe(main);
+    }
+  }
+
+  // 二级栏出现 / 收起时内容区在动，这段时间逐帧跟
+  function stageFollow(ms) {
+    const until = performance.now() + ms;
+    const step = () => {
+      stageSync();
+      if (performance.now() < until) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
+  // 进场 / 离场。方向跟着侧栏走：往下切，新内容从下面上来；往上切，从上面下来
+  function playIn(el) {
+    const lv = motionLevel();
+    if (lv === 'off' || !el.animate) return;
+    const y = lv === 'lite' ? 0 : page.dir * 14;
+    el.animate(
+      [{ opacity: 0, transform: 'translateY(' + y + 'px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 320, delay: 40, easing: EASE_OUT, fill: 'backwards' }
+    );
+  }
+
+  function playOut(el, done, soft) {
+    const lv = motionLevel();
+    if (lv === 'off' || !el.animate) { done(); return; }
+    const y = lv === 'lite' || soft ? 0 : page.dir * -8;
+    const a = el.animate(
+      [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(' + y + 'px)' }],
+      { duration: soft ? 200 : 130, easing: soft ? 'ease' : 'ease-in', fill: 'forwards' }
+    );
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      done();
+      a.cancel();
+    };
+    a.onfinish = end;
+    setTimeout(end, soft ? 260 : 190); // 标签页切到后台时 onfinish 会迟到
+  }
+
+  /* 画面：把内容区整个复制一份（canvas 的像素要另外拷） */
+  function takeSnap() {
+    const main = contentEl();
+    if (!main || !main.firstElementChild || root.classList.contains('yts-page-pending')) return null;
+    if (main.querySelector('iframe')) return null; // 里面的内容复制不出来
+    if (main.getElementsByTagName('*').length > 9000) return null;
+    const g = main.cloneNode(true);
+    const a = main.querySelectorAll('canvas');
+    const b = g.querySelectorAll('canvas');
+    for (let i = 0; i < a.length; i++) {
+      try { b[i].getContext('2d').drawImage(a[i], 0, 0); } catch (e) { /* 空画布 */ }
+    }
+    g.querySelectorAll('video, audio').forEach((n) => n.remove());
+    g.classList.add('yts-ghost');
+    g.setAttribute('aria-hidden', 'true');
+    g.inert = true;
+    // 滚动位置不会跟着复制，插进文档之后再还原
+    const from = main.getElementsByTagName('*');
+    const to = g.getElementsByTagName('*');
+    g.__ytsScroll = [];
+    if (main.scrollTop) g.__ytsScroll.push([g, main.scrollTop]);
+    if (from.length === to.length) {
+      for (let i = 0; i < from.length; i++) if (from[i].scrollTop) g.__ytsScroll.push([to[i], from[i].scrollTop]);
+    }
+    return g;
+  }
+
+  function placeSnap(g, keepScroll) {
+    stageEl().appendChild(g);
+    (g.__ytsScroll || []).forEach((p) => { p[0].scrollTop = keepScroll ? p[1] : 0; });
+  }
+
+  function saveSnap(key, g) {
+    flow.snaps.delete(key);
+    flow.snaps.set(key, g);
+    if (flow.snaps.size > 8) flow.snaps.delete(flow.snaps.keys().next().value);
+  }
+
+  function skeletonEl() {
+    const s = doc.createElement('div');
+    s.className = 'yts-skel';
+    s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = '<i class="h"></i><i class="r"></i><i class="r"></i><i class="r"></i><i class="r"></i><i class="r"></i>';
+    return s;
+  }
+
+  function setCover(el) {
+    dropCover(true);
+    flow.cover = el;
+  }
+
+  function dropCover(now) {
+    const c = flow.cover;
+    flow.cover = null;
+    if (!c) return;
+    if (now) c.remove();
+    else playOut(c, () => c.remove(), true);
+  }
+
+  /* 舞台里的 iframe */
+  function infoOf(el) {
+    let i = frameInfo.get(el);
+    if (!i) { i = { ready: false, touched: false }; frameInfo.set(el, i); }
+    return i;
+  }
+
+  function keepAdd(el, src, ready, touched, inset) {
+    const rec = { el: el, src: src, ready: ready, touched: touched, at: Date.now() };
+    el.classList.add('yts-kf');
+    const i = inset || [0, 0, 0, 0];
+    el.style.cssText = 'left:' + i[0] + 'px;top:' + i[1] + 'px;width:calc(100% - ' + (i[0] + i[2]) + 'px);height:calc(100% - ' + (i[1] + i[3]) + 'px)';
+    flow.frames.push(rec);
+    while (flow.frames.length > KEEP_MAX) {
+      const old = flow.frames.find((f) => f !== flow.active && f !== rec);
+      if (!old) break;
+      keepDrop(old);
+    }
+    return rec;
+  }
+
+  function keepDrop(rec) {
+    flow.frames = flow.frames.filter((f) => f !== rec);
+    if (flow.active === rec) flow.active = null;
+    if (flow.warming === rec) flow.warming = null;
+    rec.el.remove();
+  }
+
+  function keepNew(src, inset) {
+    const el = doc.createElement('iframe');
+    el.setAttribute('allow', 'camera; microphone; fullscreen; clipboard-read; clipboard-write; autoplay');
+    el.setAttribute('allowfullscreen', '');
+    el.src = src;
+    const rec = keepAdd(el, absUrl(src), false, false, inset);
+    stageEl().appendChild(el);
+    return rec;
+  }
+
+  function keepFind(src) {
+    return flow.frames.find((f) => f.src === src && f.ready) || flow.frames.find((f) => f.src === src) || null;
+  }
+
+  function keepShow(rec) {
+    flow.active = rec;
+    rec.el.classList.add('is-on');
+  }
+
+  function keepHide(rec) {
+    rec.el.classList.remove('is-on');
+    if (flow.active === rec) flow.active = null;
+  }
+
+  // 用过的（换过页签、翻过页）下次进来应该是干净的，和平台一样：丢掉，空闲时重新备一份
+  function keepRecycle(rec) {
+    if (!rec.touched) return;
+    const src = rec.src;
+    keepDrop(rec);
+    const key = Object.keys(frames()).find((k) => WARM[k] && absUrl(frames()[k].src) === src);
+    if (key) warmLater([key], 1500);
+  }
+
+  // 亮出来的这份有点旧：后面悄悄加载一份新的，好了原位换上。用户已经动手了就不换
+  function keepRefresh(rec, force) {
+    const fresh = keepNew(rec.src, null);
+    fresh.el.style.cssText = rec.el.style.cssText;
+    fresh.onready = () => {
+      if (flow.active !== rec || (rec.touched && !force)) { keepDrop(fresh); return; }
+      keepHide(rec);
+      keepShow(fresh);
+      rec.el.classList.add('is-out');
+      playOut(rec.el, () => keepDrop(rec), true);
+    };
+  }
+
+  function warmLater(keys, wait) {
+    keys.forEach((k) => { if (flow.warmQ.indexOf(k) < 0) flow.warmQ.push(k); });
+    setTimeout(warmNext, wait);
+  }
+
+  function warmNext() {
+    if (!isTop || !state.enabled || flow.warming || !flow.warmQ.length) return;
+    if (doc.hidden || page.on || dv.el) { setTimeout(warmNext, 1500); return; }
+    const c = navigator.connection;
+    if (c && c.saveData) { flow.warmQ = []; return; }
+    const key = flow.warmQ.shift();
+    const conf = frames()[key];
+    if (!conf || key === page.key || keepFind(absUrl(conf.src))) { warmNext(); return; }
+    const go = () => {
+      if (!state.enabled || flow.warming) return;
+      const rec = keepNew(conf.src, conf.inset);
+      flow.warming = rec;
+      const next = () => {
+        if (flow.warming !== rec) return;
+        flow.warming = null;
+        setTimeout(warmNext, 300);
+      };
+      rec.onready = next;
+      setTimeout(next, 12000);
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 2500 });
+    else setTimeout(go, 200);
+  }
+
+  /* 平台自己的 iframe 出现（或换了地址）：舞台上有现成的就把它置空，没有就等它 */
+  function scanNative() {
+    if (!isTop || !state.enabled) return;
+    const main = contentEl();
+    const n = main ? main.querySelector('iframe') : null;
+    if (!n) { flow.native = null; flow.nativeSrc = ''; return; }
+    const raw = n.getAttribute('src') || '';
+    if (!raw || raw === 'about:blank') return;
+    const src = absUrl(raw);
+    if (n === flow.native && src === flow.nativeSrc) return;
+    flow.native = n;
+    flow.nativeSrc = src;
+    if (!n.__ytsWatch) {
+      n.__ytsWatch = true;
+      // 「我的日程 / 校历」是同一个 iframe 换地址
+      new MutationObserver(scanNative).observe(n, { attributes: true, attributeFilter: ['src'] });
+    }
+    if (page.first) { infoOf(n).ready = false; return; }
+    const rec = keepFind(src);
+    if (rec) {
+      n.dataset.ytsIdle = src;
+      n.src = 'about:blank';
+      if (flow.active !== rec) {
+        if (flow.active) keepHide(flow.active);
+        enterFrame(rec);
+      }
+      return;
+    }
+    delete n.dataset.ytsIdle;
+    infoOf(n).ready = false;
+    if (flow.active) { keepHide(flow.active); setCoverSkel(0); pageWait(); }
+  }
+
+  function setCoverSkel(delay) {
+    const s = skeletonEl();
+    setCover(s);
+    stageEl().appendChild(s);
+    if (motionLevel() !== 'off') {
+      s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: delay, fill: 'backwards', easing: 'ease' });
+    }
+  }
+
+  function pageWait() {
+    page.on = true;
+    page.t0 = Date.now();
+    page.lastMut = page.t0;
+    root.classList.add('yts-page-pending');
+    if (!page.timer) page.timer = setInterval(pageCheck, 40);
+  }
+
+  function enterFrame(rec) {
+    dropCover(true);
+    keepShow(rec);
+    playIn(rec.el);
+    pageDone();
+    if (Date.now() - rec.at > STALE) keepRefresh(rec, false);
+  }
+
+  // 点了侧栏 / 二级栏：抢在平台卸载旧内容之前（捕获阶段）把它留下来
+  function navGrab(e) {
+    if (!isTop || !state.enabled || !doc.body || motionLevel() === 'off') return;
+    const b = e.target && e.target.closest ? e.target.closest('button, a') : null;
+    if (!b || !b.closest('[class*="PcParentStudentLayout_"]') || b.closest('[class*="PcParentStudentLayout_content-"]')) return;
+    const y = b.getBoundingClientRect().top;
+    const act = doc.querySelector('.yts-nav-slider.is-in');
+    const side = !b.closest('[class*="secondaryBar-"]');
+    page.dir = side && act ? (y >= act.getBoundingClientRect().top - 4 ? 1 : -1) : 1;
+    if (flow.active || (flow.out && Date.now() - flow.outAt < 300)) return;
+    const main = contentEl();
+    const n = main && main.querySelector('iframe');
+    if (n) {
+      const src = absUrl(n.getAttribute('src') || '');
+      // moveBefore 能把 iframe 原样搬走而不重载（Chrome 133 起）；没有就只能让平台卸掉
+      if (!infoOf(n).ready || !n.offsetWidth || typeof doc.body.moveBefore !== 'function') return;
+      learnFrame(page.key, src, n);
+      const conf = frames()[page.key];
+      try {
+        stageEl().moveBefore(n, null);
+      } catch (err) { return; }
+      const rec = keepAdd(n, src, true, infoOf(n).touched, conf ? conf.inset : null);
+      rec.at = infoOf(n).at || rec.at;
+      flow.native = null;
+      flow.nativeSrc = '';
+      keepShow(rec);
+      return;
+    }
+    const g = takeSnap();
+    if (!g) return;
+    placeSnap(g, true);
+    flow.out = g;
+    flow.outAt = Date.now();
+    setTimeout(() => {
+      // 点的是当前板块，什么都没换：撤掉
+      if (flow.out === g) { flow.out = null; g.remove(); }
+    }, 500);
   }
 
   function pageStart(first) {
-    if (!isTop || !state.enabled || !root) return;
-    const main = contentEl();
-    if (!main) return;
-    const old = main.firstElementChild;
-    const now = Date.now();
-    page.on = true;
-    page.t0 = now;
-    page.lastMut = now;
-    if (old && !first && motionLevel() !== 'off') old.classList.add('yts-page-leave');
-    root.classList.add('yts-page-pending');
-    const p = progressEl();
-    if (p) { p.classList.remove('is-done'); p.classList.add('is-on'); }
-    if (!page.timer) page.timer = setInterval(pageCheck, 40);
+    if (!isTop || !state.enabled || !root || !doc.body) return;
+    const key = pageKey();
+    if (!first && key === page.key) return; // 只是地址里的参数变了
+    if (dv.el) dvClose(true);
+    const prev = page.key;
+    page.key = key;
+    page.first = !!first;
+    if (!contentEl()) return;
+    stageEl();
+    stageFollow(700);
+    if (first) {
+      pageWait();
+      warmLater(Object.keys(WARM), 2500);
+      return;
+    }
+
+    // 旧的离场
+    const was = flow.active;
+    if (was) {
+      flow.active = null;
+      was.el.classList.add('is-out');
+      was.el.classList.remove('is-on');
+      playOut(was.el, () => { was.el.classList.remove('is-out'); if (flow.active !== was) keepRecycle(was); });
+    }
+    // 还没等到真内容就又切走了：这份画面下次还能用
+    const held = flow.cover;
+    dropCover(true);
+    if (held && held.classList.contains('yts-ghost')) saveSnap(prev, held);
+    const out = flow.out;
+    flow.out = null;
+    if (out) playOut(out, () => { out.remove(); saveSnap(prev, out); });
+
+    // 新的进场
+    const conf = frames()[key];
+    const rec = conf ? keepFind(absUrl(conf.src)) : null;
+    if (rec && rec.ready) {
+      enterFrame(rec);
+      scanNative();
+      return;
+    }
+    const snap = conf ? null : flow.snaps.get(key);
+    if (snap) {
+      flow.snaps.delete(key);
+      setCover(snap);
+      placeSnap(snap, false);
+      playIn(snap);
+    } else {
+      setCoverSkel(140);
+    }
+    pageWait();
+    scanNative();
   }
 
   function pageCheck() {
@@ -5198,44 +5635,303 @@
       if (page.timer) { clearInterval(page.timer); page.timer = 0; }
       return;
     }
+    scanNative();
+    if (!page.on) return;
     const main = contentEl();
     const now = Date.now();
     const waited = now - page.t0;
     const child = main ? main.firstElementChild : null;
+    const quiet = now - page.lastMut > 110;
     let ready = false;
     if (!child) {
-      if (waited > 4000) ready = true; // 什么都没有：不等了
+      ready = waited > 4000; // 什么都没有：不等了
+    } else if (flow.native && flow.native.isConnected && flow.native.offsetWidth) {
+      ready = infoOf(flow.native).ready;
     } else {
-      // 只看外壳自己的子节点：iframe 里的骨架屏照常显示（还带微光），
-      // 不为了等它把整块内容藏成一片空白
-      if (waited > 170 && now - page.lastMut > 120 && !hasLoading(child)) ready = true;
-      if (waited > 2800) ready = true; // 硬上限：再慢也先把页面交出来
+      ready = waited > 170 && quiet && !net.busy && !hasLoading(main);
+      // 有轮询之类一直不停的请求：内容在、加载态没了，就不等它
+      if (!ready && waited > 1500 && now - page.lastMut > 500 && !hasLoading(main)) ready = true;
     }
+    if (waited > (page.first ? 2800 : COVER_CAP)) ready = true; // 硬上限：再慢也把页面交出来
     if (ready) pageReveal(child);
   }
 
   function pageReveal(child) {
     if (!page.on) return;
+    if (flow.native && flow.native.offsetWidth) learnFrame(page.key, flow.nativeSrc, flow.native);
+    const c = flow.cover;
+    const fromSnap = !!(c && c.classList.contains('yts-ghost'));
+    pageDone();
+    // 盖着的是同一页的旧画面：原位换上，不再升一遍
+    if (child && !fromSnap) playIn(child);
+    dropCover(false);
+  }
+
+  function pageDone() {
     page.on = false;
+    page.first = false;
     if (page.timer) { clearInterval(page.timer); page.timer = 0; }
     if (root) root.classList.remove('yts-page-pending');
-    if (child) {
-      child.classList.remove('yts-page-leave');
-      if (motionLevel() !== 'off') {
-        child.classList.add('yts-page-enter');
-        setTimeout(() => child.classList.remove('yts-page-enter'), 560);
-      }
-    }
-    const p = progressEl();
-    if (p) { p.classList.remove('is-on'); p.classList.add('is-done'); }
   }
 
   function pageCancel() {
-    if (page.timer) { clearInterval(page.timer); page.timer = 0; }
-    page.on = false;
-    if (root) root.classList.remove('yts-page-pending');
-    const p = doc.querySelector('.yts-progress');
-    if (p) p.classList.remove('is-on', 'is-done');
+    pageDone();
+    if (!isTop) return;
+    dvClose(true);
+    // 关掉插件：平台的 iframe 还给它，舞台整个拆掉
+    const main = contentEl();
+    if (main) {
+      main.querySelectorAll('iframe[data-yts-idle]').forEach((n) => {
+        n.src = n.dataset.ytsIdle;
+        delete n.dataset.ytsIdle;
+      });
+    }
+    if (flow.ro) { flow.ro.disconnect(); flow.ro = null; }
+    if (flow.stage) { flow.stage.remove(); flow.stage = null; }
+    flow.frames = [];
+    flow.active = null;
+    flow.out = null;
+    flow.cover = null;
+    flow.native = null;
+    flow.nativeSrc = '';
+    flow.warming = null;
+    flow.warmQ = [];
+    flow.snaps.clear();
+    page.boot = false;
+    page.key = '';
+  }
+
+  /* 子 frame 报到：内容就绪了 / 用户动过了 */
+  const net = { busy: false };
+
+  function frameTell(name, extra) {
+    try { window.top.postMessage(Object.assign({ name: name }, extra || {}), '*'); } catch (e) { /* 忽略 */ }
+  }
+
+  function frameWatch() {
+    if (isTop) return;
+    const t0 = Date.now();
+    const timerId = setInterval(() => {
+      if (!doc.body || doc.readyState === 'loading') return;
+      const now = Date.now();
+      const still = now - page.lastMut;
+      const has = (doc.body.innerText || '').trim().length > 12 || !!doc.querySelector('canvas');
+      const calm = has && !hasLoading(doc.body);
+      if ((calm && still > 160 && !net.busy) || (calm && still > 1200) || now - t0 > 12000) {
+        clearInterval(timerId);
+        frameTell('yts-frame-ready');
+      }
+    }, 60);
+    const touch = () => {
+      ['pointerdown', 'keydown', 'wheel'].forEach((t) => window.removeEventListener(t, touch, true));
+      frameTell('yts-frame-touch');
+    };
+    ['pointerdown', 'keydown', 'wheel'].forEach((t) => window.addEventListener(t, touch, { capture: true, passive: true }));
+  }
+
+  window.addEventListener('message', (e) => {
+    const d = e && e.data;
+    if (!isTop || !d || typeof d !== 'object' || (d.name !== 'yts-frame-ready' && d.name !== 'yts-frame-touch')) return;
+    if (dv.frame && e.source === dv.frame.contentWindow) {
+      if (d.name === 'yts-frame-ready') dvReady();
+      return;
+    }
+    const rec = flow.frames.find((f) => f.el.contentWindow === e.source);
+    if (rec) {
+      if (d.name === 'yts-frame-touch') { rec.touched = true; return; }
+      if (rec.ready) return;
+      rec.ready = true;
+      rec.at = Date.now();
+      if (rec.onready) rec.onready();
+      return;
+    }
+    const n = flow.native;
+    if (n && n.contentWindow === e.source) {
+      if (d.name === 'yts-frame-touch') infoOf(n).touched = true;
+      else { infoOf(n).ready = true; infoOf(n).at = Date.now(); }
+    }
+  });
+
+  /* ---------- 任务详情：在当前页展开，不另开标签页 ---------- */
+  // 平台点任务是新开一个标签页，从头加载。bridge.js 拦下那次打开，把地址和列表里已有的信息
+  // （标题、截止时间、说明）交过来：先用这些信息把页面铺出来，从点的那一行展开；真正的详情页
+  // 在后面加载，就绪后原位换上。按住 Ctrl / ⌘ / Shift 或中键点，照旧新开标签页。
+  const dv = { el: null, frame: null, pre: null, rect: null, title: '', status: null, ready: false, closing: false };
+  const DV_NAME = 'yts-detail';
+  const DV_PATH = /^\/classroom\/student\/tasks\/\d+\/?$/;
+
+  function inDetailLayer() {
+    return !isTop && window.name === DV_NAME;
+  }
+
+  function plainText(html) {
+    // DOMParser 出来的文档不会执行脚本，也不会加载图片；只取文字
+    const d = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    d.querySelectorAll('script, style').forEach((n) => n.remove());
+    d.querySelectorAll('br').forEach((n) => n.replaceWith('\n'));
+    d.querySelectorAll('p, div, li, h1, h2, h3, h4, tr').forEach((n) => n.append('\n'));
+    return (d.body ? d.body.textContent : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1600);
+  }
+
+  function dvPreview(p) {
+    const el = doc.createElement('div');
+    el.className = 'yts-dv-pre';
+    el.innerHTML = '<header><b></b></header><div class="yts-dv-cols"><section><div class="m"></div><h2></h2><div class="t"></div></section><section><div class="m"></div><i class="r"></i><i class="r"></i><i class="r"></i></section></div>';
+    const title = String(p.title || '').slice(0, 200);
+    el.querySelector('b').textContent = title;
+    el.querySelector('h2').textContent = title;
+    const meta = el.querySelector('.m');
+    const ts = Number(p.deadline);
+    if (Number.isFinite(ts) && ts > 0) {
+      const q = tzParts(ts);
+      const s = doc.createElement('span');
+      s.textContent = '截止时间：' + q.y + '-' + pad(q.mo) + '-' + pad(q.d) + ' ' + pad(q.hh) + ':' + pad(q.mm);
+      meta.appendChild(s);
+    }
+    const text = plainText(p.html);
+    const t = el.querySelector('.t');
+    if (text) t.textContent = text;
+    else t.innerHTML = '<i class="r"></i><i class="r"></i><i class="r"></i>';
+    return el;
+  }
+
+  function dvClip(r) {
+    if (!r) return 'inset(24px 24px 24px 24px round 16px)';
+    return 'inset(' + [r.y, innerWidth - r.x - r.w, innerHeight - r.y - r.h, r.x].map((n) => Math.max(0, Math.round(n)) + 'px').join(' ') + ' round 12px)';
+  }
+
+  function dvOpen(p, from) {
+    if (!isTop || !state.enabled || dv.el || !doc.body) return;
+    let u = null;
+    try { u = new URL(String(p.url || ''), location.href); } catch (e) { return; }
+    if (u.origin !== location.origin || !DV_PATH.test(u.pathname)) return;
+    // 卡片位置是在列表 iframe 里量的，加上 iframe 自己的位置
+    let rect = null;
+    if (p.rect && from) {
+      const f = from.getBoundingClientRect();
+      const n = ['x', 'y', 'w', 'h'].map((k) => Number(p.rect[k]));
+      if (n.every(Number.isFinite)) rect = { x: f.left + n[0], y: f.top + n[1], w: n[2], h: n[3] };
+    }
+    const el = doc.createElement('div');
+    el.className = 'yts-dv';
+    const frame = doc.createElement('iframe');
+    frame.name = DV_NAME;
+    frame.title = String(p.title || '任务详情');
+    frame.setAttribute('allow', 'camera; microphone; display-capture; fullscreen; clipboard-read; clipboard-write; autoplay');
+    frame.setAttribute('allowfullscreen', '');
+    frame.src = u.href;
+    const pre = dvPreview(p);
+    el.append(frame, pre);
+    doc.body.appendChild(el);
+    dv.el = el;
+    dv.frame = frame;
+    dv.pre = pre;
+    dv.rect = rect;
+    dv.from = from || null;
+    dv.ready = false;
+    dv.closing = false;
+    dv.wrote = false;
+    dv.title = doc.title;
+    if (p.title) doc.title = String(p.title);
+    try { history.pushState({ ytsDv: 1 }, ''); dv.pushed = true; } catch (e) { dv.pushed = false; }
+    const lv = motionLevel();
+    if (lv === 'full') {
+      el.animate(
+        [{ clipPath: dvClip(rect), opacity: 0.4 }, { opacity: 1, offset: 0.25 }, { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }],
+        { duration: 420, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+      );
+      pre.querySelector('.yts-dv-cols').animate(
+        [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 380, delay: 60, easing: EASE_OUT, fill: 'backwards' }
+      );
+    } else if (lv === 'lite') {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease' });
+    }
+    setTimeout(() => { if (dv.frame === frame) dvReady(); }, COVER_CAP);
+  }
+
+  function dvReady() {
+    if (!dv.el || dv.ready) return;
+    dv.ready = true;
+    const pre = dv.pre;
+    dv.pre = null;
+    if (pre) playOut(pre, () => pre.remove(), true);
+    try { dv.frame.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+  }
+
+  function dvClose(now) {
+    const el = dv.el;
+    if (!el || dv.closing) return;
+    dv.closing = true;
+    doc.title = dv.title;
+    const from = dv.from;
+    const wrote = dv.wrote;
+    const finish = () => {
+      el.remove();
+      if (dv.el === el) { dv.el = null; dv.frame = null; dv.pre = null; }
+      // 在详情里交过、改过东西：列表悄悄换一份新的
+      if (!wrote || now) return;
+      const rec = flow.frames.find((f) => f.el === from);
+      if (rec && rec === flow.active) keepRefresh(rec, true);
+      else if (from && from === flow.native) { try { from.contentWindow.location.reload(); } catch (e) { /* 忽略 */ } }
+    };
+    const lv = motionLevel();
+    if (now || lv === 'off' || !el.animate) { finish(); return; }
+    const a = lv === 'full'
+      ? el.animate(
+        [{ clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }, { opacity: 1, offset: 0.55 }, { clipPath: dvClip(dv.rect), opacity: 0 }],
+        { duration: 300, easing: 'cubic-bezier(0.3, 0.7, 0.1, 1)', fill: 'forwards' }
+      )
+      : el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease', fill: 'forwards' });
+    let ended = false;
+    const end = () => { if (!ended) { ended = true; finish(); } };
+    a.onfinish = end;
+    setTimeout(end, 380);
+  }
+
+  // 返回按钮、Esc、浏览器后退都走同一条路：退一格历史，由 popstate 收起
+  function dvBack() {
+    if (!dv.el) return;
+    if (dv.pushed && history.state && history.state.ytsDv) history.back();
+    else dvClose(false);
+  }
+
+  if (isTop) {
+    window.addEventListener('popstate', () => { if (dv.el) dvClose(false); });
+    window.addEventListener('message', (e) => {
+      const d = e && e.data;
+      if (!d || typeof d !== 'object' || e.origin !== location.origin) return;
+      if (d.yts === BRIDGE_TAG && d.name === 'detail-open') {
+        const from = Array.from(doc.querySelectorAll('iframe')).find((f) => f.contentWindow === e.source) || null;
+        dvOpen(d.payload || {}, from);
+        return;
+      }
+      if (!dv.frame || e.source !== dv.frame.contentWindow) return;
+      if (d.name === 'yts-dv-back') dvBack();
+      else if (d.name === 'yts-dv-wrote') dv.wrote = true;
+    });
+    // 列表页没点进详情层、焦点还在外壳上时，Esc 也能收
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dv.el) dvBack(); });
+  } else if (window.name === DV_NAME) {
+    if (!DV_PATH.test(location.pathname)) {
+      // 平台交完作业会跳回列表：别在这一层里再开一个外壳，直接收起
+      frameTell('yts-dv-back');
+    } else {
+      doc.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('.student-task-header > button') : null;
+        if (!b || !state.enabled) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        frameTell('yts-dv-back');
+      }, true);
+      window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        const t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        if (Array.from(doc.querySelectorAll('.ant-modal-wrap, .ant-image-preview-wrap, .ant-popover, .ant-dropdown, [role="dialog"]')).some((n) => n.getClientRects().length)) return;
+        frameTell('yts-dv-back');
+      });
+    }
   }
 
   /* ---------- 外观切换（深色 / 开关）：整页从头像处圆形扩散 ---------- */
@@ -5715,10 +6411,12 @@
 
   new MutationObserver(() => {
     page.lastMut = Date.now();
+    if (isTop && page.boot) scanNative();
     schedule();
   }).observe(doc, { childList: true, subtree: true, characterData: true });
   window.addEventListener('hashchange', () => { syncRoute(); pageStart(false); schedule(); });
   window.addEventListener('resize', () => {
+    stageSync();
     if (bar) { fitBar(); layoutBar(); }
     syncTabInd();
     syncChipInd();
@@ -5729,7 +6427,11 @@
   function boot() {
     root = doc.documentElement;
     if (!root) return;
-    root.classList.add(isTop ? 'yts-top' : 'yts-frame');
+    // 详情层里的详情页按整页排版，和单独打开时一样
+    root.classList.add(isTop || inDetailLayer() ? 'yts-top' : 'yts-frame');
+    if (inDetailLayer()) root.classList.add('yts-embed');
+    frameWatch();
+    if (isTop) doc.addEventListener('click', navGrab, true);
     injectTokens();
     syncRoute();
     // 先按默认的启用状态挂上，避免首屏闪烁；读到存储后再校正

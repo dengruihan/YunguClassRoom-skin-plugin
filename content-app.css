@@ -3043,29 +3043,7 @@ html.yts-on [class*="PcParentStudentLayout_secondaryMenuList-"].yts-swap-in {
   animation: yts-swap-in 260ms var(--yts-ease-out) backwards;
 }
 
-/* ---------- 页面切换：旧内容淡出，新内容就绪后升起 ---------- */
-@keyframes yts-page-out {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
-@keyframes yts-page-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
+/* ---------- 页面切换：舞台、画面、占位块（逻辑在 content.js「页面切换」一节） ---------- */
 @keyframes yts-pending-failsafe {
   0%,
   99% {
@@ -3076,80 +3054,193 @@ html.yts-on [class*="PcParentStudentLayout_secondaryMenuList-"].yts-swap-in {
   }
 }
 
-html.yts-on [class*="PcParentStudentLayout_content-"] > .yts-page-leave {
-  animation: yts-page-out var(--yts-d-out) var(--yts-ease-in) forwards !important;
-}
-
-html.yts-on [class*="PcParentStudentLayout_content-"] > .yts-page-enter {
-  animation: yts-page-in var(--yts-d-in) var(--yts-ease-out) both !important;
-}
-
-/* 新内容还没就绪：先藏住。脚本万一没跑起来，2.8 秒后也会自己显示 */
-html.yts-on.yts-page-pending [class*="PcParentStudentLayout_content-"] > * {
+/* 新内容还没就绪：先藏住。脚本万一没跑起来，9 秒后也会自己显示 */
+html.yts-on.yts-page-pending [class*="PcParentStudentLayout_content-"]:not(.yts-ghost) > * {
   opacity: 0;
-  animation: yts-pending-failsafe 2.8s linear forwards;
+  animation: yts-pending-failsafe 9s linear forwards;
 }
 
-/* 顶部的细进度线：等待期间给一个「在动」的反馈 */
-html.yts-on .yts-progress {
-  display: block !important;
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 80;
-  width: 100%;
-  height: 2px;
+.yts-stage {
+  position: fixed;
+  z-index: 2;
+  overflow: hidden;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 220ms ease;
 }
 
-html.yts-on .yts-progress::before,
-html.yts-on .yts-progress::after {
-  content: "";
+.yts-stage > .yts-kf {
+  position: absolute !important;
+  margin: 0 !important;
+  max-width: none !important;
+  border: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.yts-stage > .yts-kf.is-on {
+  z-index: 2;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* 正在淡出的那份压在上面，看着才是「旧的退掉」 */
+.yts-stage > .yts-kf.is-out {
+  z-index: 3;
+  visibility: visible;
+}
+
+.yts-stage > .yts-ghost {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 3;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  background: var(--yts-bg);
+}
+
+/* 画面是静态的，里面的入场动画不要再播一遍 */
+.yts-stage > .yts-ghost *,
+.yts-stage > .yts-ghost *::before,
+.yts-stage > .yts-ghost *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-yts-idle] {
+  visibility: hidden !important;
+}
+
+.yts-skel {
   position: absolute;
   inset: 0;
-  transform-origin: 0 50%;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 32px;
+  background: var(--yts-bg);
 }
 
-html.yts-on .yts-progress::before {
-  background: linear-gradient(90deg, var(--yts-accent-soft), var(--yts-accent));
-  transform: scaleX(0);
+.yts-skel i,
+.yts-dv-pre i.r {
+  display: block;
+  height: 64px;
+  border-radius: 12px;
+  background: var(--yts-hover);
 }
 
-html.yts-on .yts-progress::after {
-  background: var(--yts-accent);
-  transform: scaleX(0);
-  transition: transform 180ms ease-out;
+.yts-skel i.h {
+  width: 38%;
+  height: 32px;
+  margin-bottom: 8px;
 }
 
-html.yts-on .yts-progress.is-on {
-  opacity: 1;
+/* ---------- 任务详情层 ---------- */
+.yts-dv {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  overflow: hidden;
+  background: var(--yts-bg);
 }
 
-html.yts-on .yts-progress.is-on::before {
-  animation: yts-prog-a 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) forwards, yts-prog-b 7s 1.1s linear forwards;
+.yts-dv > iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
 
-html.yts-on .yts-progress.is-done {
-  opacity: 0;
-  transition: opacity 260ms ease 120ms;
+/* 尺寸照着详情页量的，换上真页面时不跳 */
+.yts-dv-pre {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--yts-bg);
+  color: var(--yts-text);
 }
 
-html.yts-on .yts-progress.is-done::after {
-  transform: scaleX(1);
+.yts-dv-pre header {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 60px;
+  padding: 0 72px;
+  border-bottom: 1px solid var(--yts-border);
+  font-size: 16px;
+  font-weight: 600;
 }
 
-@keyframes yts-prog-a {
-  to {
-    transform: scaleX(0.72);
-  }
+.yts-dv-pre header b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@keyframes yts-prog-b {
-  to {
-    transform: scaleX(0.92);
-  }
+.yts-dv-cols {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px;
+}
+
+.yts-dv-cols section {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 22px;
+  border: 1px solid var(--yts-border);
+  border-radius: 12px;
+  background: var(--yts-surface);
+}
+
+.yts-dv-cols .m {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 61px;
+  margin: 0 -22px 27px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--yts-border);
+}
+
+.yts-dv-cols .m span {
+  padding: 7px 10px;
+  border-radius: 18px;
+  background: var(--yts-accent-soft);
+  color: var(--yts-accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.yts-dv-cols h2 {
+  margin: 0 0 42px;
+  color: var(--yts-text);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.yts-dv-cols .t {
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.yts-dv-pre i.r {
+  height: 18px;
+  margin-bottom: 14px;
+  border-radius: 6px;
+}
+
+.yts-dv-pre i.r:last-child {
+  width: 60%;
 }
 
 /* 外观切换的圆形扩散：新旧两张整页快照都不做默认的交叉淡变，交给 JS 里的 clip-path */

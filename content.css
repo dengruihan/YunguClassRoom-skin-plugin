@@ -32,8 +32,7 @@
 .yts-fab,
 .yts-tab-ind,
 .yts-nav-slider,
-.yts-chip-ind,
-.yts-progress {
+.yts-chip-ind {
   display: none !important;
 }
 
@@ -2732,19 +2731,19 @@ html.yts-frame.yts-on.yts-route-task .yts-tick {
    none，它就成了 position: fixed 后代的包含块 —— 附件的「全屏预览」因此只铺满左栏，
    右栏的 class-mode 浮层也被带偏。backwards 只在延迟期套 from 关键帧，播完就还给
    元素自己的样式，观感完全一样。 */
-html.yts-on.yts-route-detail body {
+html.yts-on.yts-route-detail:not(.yts-embed) body {
   animation: yts-fade 240ms ease backwards;
 }
 
-html.yts-on.yts-route-detail .student-task-header {
+html.yts-on.yts-route-detail:not(.yts-embed) .student-task-header {
   animation: yts-rise 340ms var(--yts-ease-out) backwards;
 }
 
-html.yts-on.yts-route-detail .student-task-description {
+html.yts-on.yts-route-detail:not(.yts-embed) .student-task-description {
   animation: yts-rise 440ms var(--yts-ease-out) 70ms backwards;
 }
 
-html.yts-on.yts-route-detail .student-task-results {
+html.yts-on.yts-route-detail:not(.yts-embed) .student-task-results {
   animation: yts-rise 440ms var(--yts-ease-out) 150ms backwards;
 }
 
@@ -2770,7 +2769,7 @@ html.yts-on[data-yts-motion="off"] *::after {
   transition: none !important;
 }
 
-html.yts-on[data-yts-motion="off"].yts-page-pending [class*="PcParentStudentLayout_content-"] > * {
+html.yts-on[data-yts-motion="off"].yts-page-pending [class*="PcParentStudentLayout_content-"]:not(.yts-ghost) > * {
   opacity: 1 !important;
 }
 
@@ -2783,14 +2782,9 @@ html.yts-on[data-yts-motion="lite"] .yts-chip-ind {
 
 html.yts-on[data-yts-motion="lite"] .yts-list-in,
 html.yts-on[data-yts-motion="lite"] .yts-flip-in,
-html.yts-on[data-yts-motion="lite"] .yts-page-enter,
 html.yts-on[data-yts-motion="lite"] .yts-pop-in {
   animation-name: yts-fade !important;
   animation-delay: 0s !important;
-}
-
-html.yts-on[data-yts-motion="lite"] .yts-page-leave {
-  animation-name: yts-fade-out !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2802,14 +2796,9 @@ html.yts-on[data-yts-motion="lite"] .yts-page-leave {
 
   html.yts-on .yts-list-in,
   html.yts-on .yts-flip-in,
-  html.yts-on .yts-page-enter,
   html.yts-on .yts-pop-in {
     animation-name: yts-fade !important;
     animation-delay: 0s !important;
-  }
-
-  html.yts-on .yts-page-leave {
-    animation-name: yts-fade-out !important;
   }
 
   html.yts-on [class*="studentTabCardBox___"],
