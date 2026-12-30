@@ -2640,36 +2640,42 @@ html.yts-top.yts-on.yts-route-detail {
  * 板块之间的衔接：页签方向滑动 / 筛选排序翻页的 FLIP / 数字跳动
  * ===================================================================== */
 
-/* 页签切换：旧分组朝反方向滑出，新分组从另一侧滑进来（--yts-dir 由 JS 给） */
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"].yts-list-out {
+/* 组件切换：旧画面盖在原位，新内容在下面画好再换（逻辑在 content.js「组件之间的切换」） */
+html.yts-on .yts-held {
+  position: absolute !important;
+  z-index: 5;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  background: var(--yts-held-bg) !important;
+  pointer-events: none !important;
+}
+
+html.yts-on .yts-held *,
+html.yts-on .yts-held *::before,
+html.yts-on .yts-held *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 等得久了，旧内容退淡一点，表示点到了 */
+html.yts-on .yts-held::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--yts-held-bg);
   opacity: 0;
-  transform: translateX(calc(var(--yts-dir, 1) * -28px));
-  transition: opacity 150ms ease, transform 150ms var(--yts-ease-in);
+  transition: opacity 240ms ease !important;
 }
 
-@keyframes yts-list-in {
-  from {
-    opacity: 0;
-    transform: translateX(calc(var(--yts-dir, 1) * 28px));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+html.yts-on .yts-held.is-wait::after {
+  opacity: 0.45;
 }
 
-html.yts-frame.yts-on.yts-route-task [class*="studentSortCard___"].yts-list-in {
-  animation: yts-list-in 320ms var(--yts-ease-out) backwards;
-  animation-delay: calc(var(--yts-g, 0) * 28ms);
-}
-
-/* 没有分组的页签（已交 / 已归档）：整张列表一起滑进来 */
-html.yts-frame.yts-on.yts-route-task [class*="taskContent___"].yts-list-in {
-  animation: yts-list-in 320ms var(--yts-ease-out) backwards;
-}
-
-/* 整组列表在动的时候，卡片自己不要再各自入场（一次只动一个层级） */
-html.yts-frame.yts-on.yts-route-task.yts-list-anim [class*="studentTabCardBox___"] {
+/* 盖着的时候，下面的新内容不必再各自入场 */
+html.yts-on .yts-swapping [class*="studentTabCardBox___"] {
   animation: none !important;
 }
 
@@ -2780,7 +2786,6 @@ html.yts-on[data-yts-motion="lite"] .yts-chip-ind {
   transition: opacity 160ms ease !important;
 }
 
-html.yts-on[data-yts-motion="lite"] .yts-list-in,
 html.yts-on[data-yts-motion="lite"] .yts-flip-in,
 html.yts-on[data-yts-motion="lite"] .yts-pop-in {
   animation-name: yts-fade !important;
@@ -2794,7 +2799,6 @@ html.yts-on[data-yts-motion="lite"] .yts-pop-in {
     transition: opacity 160ms ease !important;
   }
 
-  html.yts-on .yts-list-in,
   html.yts-on .yts-flip-in,
   html.yts-on .yts-pop-in {
     animation-name: yts-fade !important;

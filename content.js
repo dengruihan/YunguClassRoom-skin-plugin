@@ -51,11 +51,12 @@
   };
   const hasExt = typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
 
-  const CARD = '[class*="studentTabCardBox___"]';
-  const GROUP = '[class*="studentSortCard___"]';
+  // 组件切换时盖在上面的旧画面（.yts-held）是列表的副本，不能算进来
+  const CARD = '[class*="studentTabCardBox___"]:not(.yts-held *)';
+  const GROUP = '[class*="studentSortCard___"]:not(.yts-held *)';
   const HEAD = '[class*="taskHead___"]';
   const TABBAR = '[class*="tabbar___"]';
-  const CONTENT = '[class*="taskContent___"]';
+  const CONTENT = '[class*="taskContent___"]:not(.yts-held):not(.yts-held *)';
   // 界面切成英文后状态文案也变了（To submit / Submitted / Confirmed / Archived），
   // 两套语言都要认；带 not 的（Not Submitted）不能算已完成
   const DONE = /已交|已确认|已归档|已上交|(?<!not\s)(submitted|confirmed|archived)/i;
@@ -2229,7 +2230,7 @@
     if (strip) { strip.remove(); strip = null; }
     if (tabInd) { tabInd.remove(); tabInd = null; }
     flipReset();
-    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-list-anim', 'yts-need-room');
+    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-need-room');
     if (tipEl) { tipEl.remove(); tipEl = null; }
     if (measureEl) { measureEl.remove(); measureEl = null; }
     fitSig = '';
@@ -5029,7 +5030,7 @@
   // 页面上还有没有正在转的加载态（骨架屏 / spinner / loading 占位）
   function hasLoading(el) {
     if (!el || !el.querySelectorAll) return false;
-    const list = el.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"]');
+    const list = el.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"], [class*="classmode-loading"]');
     for (let i = 0; i < list.length; i++) {
       if (list[i].getClientRects().length) return true;
     }
@@ -5676,6 +5677,7 @@
 
   function pageCancel() {
     pageDone();
+    if (!state.enabled) swapStop();
     if (!isTop) return;
     dvClose(true);
     // 关掉插件：平台的 iframe 还给它，舞台整个拆掉
@@ -5776,9 +5778,10 @@
   function dvPreview(p) {
     const el = doc.createElement('div');
     el.className = 'yts-dv-pre';
-    el.innerHTML = '<header><b></b></header><div class="yts-dv-cols"><section><div class="m"></div><h2></h2><div class="t"></div></section><section><div class="m"></div><i class="r"></i><i class="r"></i><i class="r"></i></section></div>';
+    el.innerHTML = '<header><button type="button" aria-label="返回"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button><b></b></header><div class="yts-dv-cols"><section><div class="m"></div><h2></h2><div class="t"></div></section><section><div class="m"></div><i class="r"></i><i class="r"></i><i class="r"></i></section></div>';
     const title = String(p.title || '').slice(0, 200);
     el.querySelector('b').textContent = title;
+    el.querySelector('header button').addEventListener('click', dvBack);
     el.querySelector('h2').textContent = title;
     const meta = el.querySelector('.m');
     const ts = Number(p.deadline);
@@ -6057,66 +6060,222 @@
     }, ms);
   }
 
-  let tabDir = 0;
-  let tabLast = -1;
-  let tabSig = '';
-  let tabSince = 0;
-  let listAnimTimer = 0;
+  /* ---------- 组件之间的切换（页签、分页、换周、换课程……） ----------
+   * 平台的做法是：点下去旧内容立刻清空，转圈，再把新内容塞进来，常常还要再重排一两次。
+   * 这里在点下去的那一刻把旧内容复制一份盖在原位，等下面的新内容画完、稳定了，再一次性换过去。
+   * 去过的页签留着上次的画面，再点时直接滑到那份画面，真内容好了在原位接上。
+   * 内容没变（按钮只是开个弹窗之类），盖着的那份和原来一模一样，悄悄撤掉就行。
+   */
+  const SWAP_CTL = [
+    '[role="tab"]', '.ant-tabs-tab', '.ant-segmented-item', '.ant-radio-button-wrapper',
+    '.ant-pagination-item', '.ant-pagination-prev', '.ant-pagination-next', 'nav button', TABBAR + ' li',
+  ].join(', ');
+  // 这几页的切换按钮没有统一的标记：课程页的课程 / 单元 / 页签，日程的换周，错题集的学科
+  const SWAP_BTN = { course: 'button', schoolcal: 'button', exam: 'button, li' };
+  // 不碰：弹层、插件自己的控件、外壳的导航（那是板块切换）、上传区
+  const SWAP_SKIP = '.ant-modal-root, .ant-popover, .ant-dropdown, .ant-select, .ant-select-dropdown, .ant-picker-dropdown, [role="dialog"], .yts-bar, .yts-fab, .yts-held, .yts-dv, .student-achievement__upload-types, [class*="PcParentStudentLayout_sider"], [class*="PcParentStudentLayout_secondary"], input';
+  const SWAP_CAP = 2600;
+  const swap = { on: null, shots: new Map() };
 
-  function bindTabs() {
-    const tb = doc.querySelector(TABBAR);
-    if (!tb || tb.dataset.ytsTabs) return;
-    tb.dataset.ytsTabs = '1';
-    tb.addEventListener('click', (e) => {
-      const li = e.target && e.target.closest ? e.target.closest('li') : null;
-      if (!li) return;
-      const items = Array.from(tb.querySelectorAll('li'));
-      const cur = tb.querySelector('li[class*="active___"]');
-      const from = cur ? items.indexOf(cur) : -1;
-      const to = items.indexOf(li);
-      if (to < 0 || to === from) return;
-      tabDir = to > from ? 1 : -1;
-      tabSig = listSig();
-      tabSince = Date.now();
-      settleWatch(1400);
-      if (motionFull()) doc.querySelectorAll(GROUP).forEach((g) => g.classList.add('yts-list-out'));
-    }, true);
+  // 从控件往外找：第一个「后面跟着一大块内容」的位置，那块内容就是要换的东西
+  function swapBox(ctl) {
+    const tabs = ctl.closest('.ant-tabs');
+    if (tabs) {
+      const h = tabs.querySelector(':scope > .ant-tabs-content-holder');
+      if (h) return h;
+    }
+    if (ctl.closest(TABBAR) || (routeOf() === 'task' && ctl.closest('.ant-pagination'))) return doc.querySelector(CONTENT);
+    const pager = ctl.closest('.ant-pagination');
+    for (let p = pager || ctl; p && p !== doc.body; p = p.parentElement) {
+      let n = pager ? p.previousElementSibling : p.nextElementSibling;
+      for (; n; n = pager ? n.previousElementSibling : n.nextElementSibling) {
+        const r = n.getBoundingClientRect();
+        if (r.width > 200 && r.height > 100) return n;
+      }
+    }
+    return null;
   }
 
-  function syncListDir() {
-    const tb = doc.querySelector(TABBAR);
-    if (!tb) return;
-    const items = tb.querySelectorAll('li');
-    const cur = tb.querySelector('li[class*="active___"]');
-    const idx = cur ? Array.prototype.indexOf.call(items, cur) : -1;
-    if (idx < 0) return;
-    if (idx !== tabLast) {
-      const first = tabLast < 0;
-      tabLast = idx;
-      if (first || !tabDir || !motionFull()) { tabDir = 0; return; }
-    } else if (!tabDir) return;
-    // 正在等新列表渲染出来：等列表签名换了并且稳定了一小会儿（或等了太久）再让整组滑进来。
-    // 太早播的话，动画会挂在马上要被平台重绘换掉的节点上，等于没播。
-    if (!listSettled(tabSig) && Date.now() - tabSince < 1200) return;
-    const dir = tabDir;
-    tabDir = 0;
-    root.style.setProperty('--yts-dir', String(dir));
-    root.classList.add('yts-list-anim');
-    clearTimeout(listAnimTimer);
-    listAnimTimer = setTimeout(() => { if (root) root.classList.remove('yts-list-anim'); }, 640);
-    const groups = Array.from(doc.querySelectorAll(GROUP));
-    if (groups.length) {
-      groups.forEach((g, i) => {
-        g.classList.remove('yts-list-out');
-        g.style.setProperty('--yts-g', String(Math.min(i, 6)));
-        restartAnim(g, 'yts-list-in');
+  const labelOf = (el) => (el.textContent || '').replace(/[\d\s]+/g, '').slice(0, 24);
+
+  // 同一组控件：当前选中的是谁、点的是第几个
+  function swapGroup(ctl) {
+    let g = ctl.parentElement;
+    for (let i = 0; g && i < 2 && g.children.length < 2; i++) g = g.parentElement;
+    const items = g ? Array.from(g.children) : [];
+    const hit = (n) => n.matches('[aria-selected="true"], [aria-current="true"], [class*="active"], [class*="Active"], [class*="checked"], [class*="selected"]')
+      || !!n.querySelector('[aria-selected="true"], [class*="-active"]');
+    const from = items.findIndex(hit);
+    const to = items.findIndex((n) => n.contains(ctl));
+    const same = items.length > 1 && items.length < 12;
+    return { from: same ? from : -1, to: same ? to : -1, cur: same && from >= 0 ? labelOf(items[from]) : '', next: labelOf(ctl) };
+  }
+
+  // 复制眼前这一屏：屏幕外的只留个等高的空壳，长列表也不费劲
+  function swapClone(el, depth) {
+    const h = doc.defaultView.innerHeight;
+    if (depth > 0 && el.children.length) {
+      const c = el.cloneNode(false);
+      el.childNodes.forEach((n) => {
+        if (n.nodeType !== 1) { c.appendChild(n.cloneNode(false)); return; }
+        const r = n.getBoundingClientRect();
+        if (r.height && (r.bottom < -80 || r.top > h + 80)) {
+          const s = n.cloneNode(false);
+          s.style.height = n.offsetHeight + 'px';
+          c.appendChild(s);
+        } else c.appendChild(swapClone(n, depth - 1));
       });
-    } else {
-      // 没有分组的页签（已交 / 已归档）：整张列表一起滑进来
-      const box = doc.querySelector(CONTENT);
-      if (box) restartAnim(box, 'yts-list-in');
+      if (el.scrollTop || el.scrollLeft) c._ytsScroll = [el.scrollLeft, el.scrollTop];
+      return c;
+    }
+    const c = el.cloneNode(true);
+    const a = [el].concat(Array.from(el.querySelectorAll('*')));
+    const b = [c].concat(Array.from(c.querySelectorAll('*')));
+    a.forEach((n, i) => {
+      if (n.scrollTop || n.scrollLeft) b[i]._ytsScroll = [n.scrollLeft, n.scrollTop];
+      if (n.tagName === 'CANVAS') { try { b[i].getContext('2d').drawImage(n, 0, 0); } catch (e) { /* 空画布 */ } }
+      if (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA') b[i].value = n.type === 'file' ? '' : n.value;
+    });
+    return c;
+  }
+
+  function opaqueBg(el) {
+    for (let p = el; p; p = p.parentElement) {
+      const c = getComputedStyle(p).backgroundColor;
+      if (c && c !== 'transparent' && !/,\s*0\)$/.test(c)) return c;
+    }
+    return 'var(--yts-bg)';
+  }
+
+  function swapShot(box) {
+    if (box.querySelector('iframe, video, embed, object') || box.getElementsByTagName('*').length > 12000) return null;
+    const c = swapClone(box, 5);
+    c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    c.querySelectorAll('input[name]').forEach((n) => n.removeAttribute('name')); // 单选框同名会互相取消
+    c.removeAttribute('id');
+    c.classList.add('yts-held');
+    c.setAttribute('aria-hidden', 'true');
+    c.inert = true;
+    c.style.setProperty('--yts-held-bg', opaqueBg(box));
+    return c;
+  }
+
+  function swapPlace(st, el) {
+    const h = st.host.getBoundingClientRect();
+    el.style.left = Math.round(st.rect.left - h.left - st.host.clientLeft + st.host.scrollLeft) + 'px';
+    el.style.top = Math.round(st.rect.top - h.top - st.host.clientTop + st.host.scrollTop) + 'px';
+    el.style.width = st.rect.width + 'px';
+    el.style.height = st.rect.height + 'px';
+    st.host.appendChild(el);
+    [el].concat(Array.from(el.querySelectorAll('*'))).forEach((n) => {
+      if (n._ytsScroll) { n.scrollLeft = n._ytsScroll[0]; n.scrollTop = n._ytsScroll[1]; }
+    });
+  }
+
+  function swapSlide(el, inn, st, soft) {
+    if (!el || !el.animate) return null;
+    const x = motionLevel() === 'lite' || soft ? 0 : st.dir * (inn ? 22 : -14);
+    const a = { opacity: 0, transform: 'translateX(' + x + 'px)' };
+    const b = { opacity: 1, transform: 'none' };
+    return inn
+      ? el.animate([a, b], { duration: 300, delay: 40, easing: EASE_OUT, fill: 'backwards' })
+      : el.animate([b, a], { duration: soft ? 200 : 140, easing: soft ? 'ease' : 'ease-in', fill: 'forwards' });
+  }
+
+  function swapLeave(el, st, soft) {
+    const a = swapSlide(el, false, st, soft);
+    if (!a) { el.remove(); return; }
+    a.onfinish = () => el.remove();
+    setTimeout(() => el.remove(), 320); // 后台标签页里 onfinish 会迟到
+  }
+
+  // now：立刻撤掉（用户又点了别处、滚动了、关了插件）
+  function swapEnd(now) {
+    const st = swap.on;
+    if (!st) return;
+    swap.on = null;
+    clearInterval(st.timer);
+    st.mo.disconnect();
+    st.host.classList.remove('yts-swapping');
+    if (st.pos) st.host.style.position = st.posWas;
+    if (now || !st.last) { st.old.remove(); if (st.shot) st.shot.remove(); }
+    else if (st.shot) swapLeave(st.shot, st, true); // 已经滑到上次的画面了，真内容原位接上
+    else {
+      const box = st.box.isConnected ? st.box : swapBox(st.ctl);
+      if (box && box !== st.old && st.host.contains(box)) swapSlide(box, true, st);
+      swapLeave(st.old, st);
     }
   }
+
+  function swapClick(e) {
+    if (!state.enabled || flip.map || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const t = e.target;
+    if (!t || !t.closest || motionLevel() === 'off' || t.closest(SWAP_SKIP)) return;
+    const extra = SWAP_BTN[routeOf()];
+    const ctl = t.closest(SWAP_CTL) || (extra ? t.closest(extra) : null);
+    if (!ctl || ctl.disabled || ctl.getAttribute('aria-disabled') === 'true') return;
+    const box = swapBox(ctl);
+    if (!box || box.contains(ctl) || !box.parentElement) return;
+    const g = swapGroup(ctl);
+    if (g.from >= 0 && g.from === g.to) return;
+    // 上一次还没换完又点了：接着用当时盖着的那份，别把半截的内容拍下来
+    const prev = swap.on;
+    let old = null;
+    if (prev && prev.box === box) old = (prev.shot || prev.old).cloneNode(true);
+    if (prev) swapEnd(true);
+    if (!old) old = swapShot(box);
+    if (!old) return;
+    const host = box.parentElement;
+    const st = {
+      ctl: ctl, box: box, host: host, old: old, shot: null, rect: box.getBoundingClientRect(),
+      dir: g.from >= 0 ? (g.to > g.from ? 1 : -1) : /上|prev|left/i.test(ctl.textContent + ' ' + ctl.className) ? -1 : 1,
+      t0: Date.now(), last: 0, timer: 0, mo: null, pos: false, posWas: host.style.position,
+    };
+    if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; st.pos = true; }
+    host.classList.add('yts-swapping');
+    swapPlace(st, old);
+    const base = routeOf() + '|' + location.hash.split('?')[0] + '|';
+    if (!prev && g.cur) {
+      swap.shots.delete(base + g.cur);
+      swap.shots.set(base + g.cur, { el: old.cloneNode(true), w: st.rect.width, at: Date.now() });
+      if (swap.shots.size > 8) swap.shots.delete(swap.shots.keys().next().value);
+    }
+    // 去过的页签：上次的画面直接滑进来
+    const hit = g.cur && ctl.closest(TABBAR) ? swap.shots.get(base + g.next) : null;
+    if (hit && Math.abs(hit.w - st.rect.width) < 2 && Date.now() - hit.at < 300000) {
+      st.shot = hit.el.cloneNode(true);
+      swapPlace(st, st.shot);
+      swapSlide(st.shot, true, st);
+      const a = swapSlide(old, false, st);
+      if (a) a.onfinish = () => old.remove();
+    }
+    st.mo = new MutationObserver((list) => {
+      for (const m of list) {
+        const n = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        if (!n || (n.closest && n.closest('.yts-held'))) continue;
+        const own = Array.from(m.addedNodes).concat(Array.from(m.removedNodes));
+        if (own.length && own.every((x) => x.nodeType === 1 && x.classList.contains('yts-held'))) continue;
+        if (n !== host && !st.box.contains(n) && st.box.isConnected) continue;
+        st.last = Date.now();
+        return;
+      }
+    });
+    st.mo.observe(host, { childList: true, characterData: true, subtree: true });
+    st.timer = setInterval(() => {
+      const now = Date.now();
+      const el = now - st.t0;
+      if (!host.isConnected) { swapEnd(true); return; }
+      if (!st.last) { if (el > 700 && !net.busy || el > 1500) swapEnd(true); return; }
+      if (!st.shot && el > 320) old.classList.add('is-wait');
+      const spin = Array.from(host.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"]'))
+        .some((n) => !n.closest('.yts-held') && n.getClientRects().length);
+      const calm = now - st.last;
+      if (!spin && calm > 110 && (!net.busy || calm > 450) || el > SWAP_CAP) swapEnd(false);
+    }, 40);
+    swap.on = st;
+  }
+
+  function swapStop() { if (swap.on) swapEnd(true); }
 
   // 筛选胶囊下面那块会滑的深色底
   function syncChipInd() {
@@ -6272,9 +6431,7 @@
 
   function flipReset() {
     flip.map = null;
-    tabDir = 0;
-    tabLast = -1;
-    if (root) root.classList.remove('yts-flip-pending', 'yts-list-anim');
+    if (root) root.classList.remove('yts-flip-pending');
     doc.querySelectorAll('.yts-flip-out').forEach((box) => {
       if (box._ytsOut) { clearTimeout(box._ytsOut); box._ytsOut = 0; }
       box.classList.remove('yts-flip-out');
@@ -6282,7 +6439,6 @@
     });
     doc.querySelectorAll(GROUP).forEach((g) => {
       if (g._ytsOut) { clearTimeout(g._ytsOut); g._ytsOut = 0; }
-      g.classList.remove('yts-list-out', 'yts-list-in');
     });
     doc.querySelectorAll(CARD).forEach((box) => {
       box.classList.remove('yts-flip-in');
@@ -6389,7 +6545,6 @@
     if (!doc.body) return;
     if (!bridge.snap) pingBridge();
     ensureBar();
-    bindTabs();
     bindScroll();
     syncTabInd();
     enhance();
@@ -6399,7 +6554,6 @@
     renderBar();
     enhanceSubmit();
     syncChipInd();
-    syncListDir();
     flipSettle();
   }
 
@@ -6431,6 +6585,9 @@
     root.classList.add(isTop || inDetailLayer() ? 'yts-top' : 'yts-frame');
     if (inDetailLayer()) root.classList.add('yts-embed');
     frameWatch();
+    doc.addEventListener('click', swapClick, true);
+    // 滚动了、在内容里点了：旧画面不能挡着
+    doc.addEventListener('wheel', swapStop, { capture: true, passive: true });
     if (isTop) doc.addEventListener('click', navGrab, true);
     injectTokens();
     syncRoute();
