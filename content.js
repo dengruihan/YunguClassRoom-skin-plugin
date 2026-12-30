@@ -5687,6 +5687,7 @@
     }
     const g = takeSnap();
     if (!g) return;
+    learnSize(page.key, g);
     placeSnap(g, true);
     flow.out = g;
     flow.outAt = Date.now();
@@ -5802,6 +5803,24 @@
     scanNative();
   }
 
+  const SIZE_KEY = 'yts-sizes';
+  let sizeMap = null;
+
+  function sizes() {
+    if (!sizeMap) {
+      try { sizeMap = JSON.parse(localStorage.getItem(SIZE_KEY)) || {}; } catch (e) { sizeMap = {}; }
+    }
+    return sizeMap;
+  }
+
+  // 只记每个板块大概有多少字，不记内容
+  function learnSize(key, el) {
+    const n = textSize(el);
+    if (!key || Math.abs((sizes()[key] || 0) - n) < 20) return;
+    sizes()[key] = n;
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify(sizeMap)); } catch (e) { /* 隐私模式下忽略 */ }
+  }
+
   const textSize = (el) => (el.textContent || '').replace(/\s+/g, '').length + el.getElementsByTagName('img').length * 20;
 
   function pageCheck() {
@@ -5829,7 +5848,8 @@
       if (!ready && waited > 1500 && now - page.lastMut > 500 && !hasLoading(main)) ready = true;
     }
     // 真内容比旧画面少一大截：还有东西没到，先别掀开，不然会先缺一块再补上
-    if (ready && snap && child && waited < 2500 && textSize(main) < textSize(snap) * 0.8) ready = false;
+    // 第一次进没有旧画面，就和上次离开时的内容量比
+    if (ready && !flow.native && child && waited < 2500 && textSize(main) < (snap ? textSize(snap) : sizes()[page.key] || 0) * 0.8) ready = false;
     if (waited > (page.first ? 2800 : COVER_CAP)) ready = true; // 硬上限：再慢也把页面交出来
     if (ready) pageReveal(child);
   }
