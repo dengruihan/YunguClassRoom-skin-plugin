@@ -4,7 +4,7 @@
 
 > A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — a date-first task list with a two-week strip, countdowns, system-following dark mode, task sorting, and a unified settings page. It only talks to 云谷课堂's own servers; no data is sent to third parties.
 
-**当前版本：v3.1.0** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
+**当前版本：v3.1.1** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
 
 ---
 

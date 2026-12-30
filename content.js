@@ -5088,7 +5088,7 @@
       axis: 'y',
     },
     {
-      host: '[class*="PcParentStudentLayout_secondaryBarInner-"]',
+      host: '[class*="PcParentStudentLayout_secondaryBarInner-"]:not(.yts-bar-ghost *)',
       list: '[class*="PcParentStudentLayout_secondaryMenuList-"]',
       active: '[class*="PcParentStudentLayout_secondaryMenuItemActive-"]',
       axis: 'x',
@@ -5125,13 +5125,6 @@
       host.appendChild(slider);
       rec = { slider: slider, key: '', sig: '', box: '', ready: false, timer: 0 };
       sliders.set(host, rec);
-    }
-    if (cfg.axis === 'x') {
-      const barEl = doc.querySelector('[class*="PcParentStudentLayout_secondaryBar-"]');
-      if (barEl && !barEl.dataset.ytsSeen) {
-        barEl.dataset.ytsSeen = '1';
-        restartAnim(barEl, 'yts-bar-in');
-      }
     }
     const buttons = list.querySelectorAll('button');
     const act = list.querySelector(cfg.active);
@@ -5176,6 +5169,56 @@
       rec.slider.classList.add('is-in');
     }
     if (swapped) restartAnim(list, 'yts-swap-in');
+  }
+
+  /* 二级栏只有综合评价 / 未来规划 / 评估练习有。在它们之间切换时，平台会把它拆掉、隔几帧再装一条新的，
+   * 下面的内容就跟着上下跳。点下去时先占住它的高度，盖一份旧的在原位；新的一装上就原地换过去。 */
+  const BAR_ROUTES = ['behavior', 'academic', 'assessment', 'future', 'tests'];
+  const bar2 = { ghost: null, timer: 0 };
+
+  function bar2El() {
+    return doc.querySelector('[class*="PcParentStudentLayout_main-"] > [class*="PcParentStudentLayout_secondaryBar-"]');
+  }
+
+  function bar2Hold() {
+    const b = bar2El();
+    if (!b || b.offsetHeight < 20) return;
+    bar2Free(true);
+    const r = b.getBoundingClientRect();
+    const g = b.cloneNode(true);
+    g.classList.add('yts-bar-ghost');
+    g.classList.remove('yts-bar-in');
+    g.setAttribute('aria-hidden', 'true');
+    g.inert = true;
+    g.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
+    doc.body.appendChild(g);
+    bar2.ghost = g;
+    root.style.setProperty('--yts-bar-h', r.height + 'px');
+    root.classList.add('yts-bar-hold');
+    clearTimeout(bar2.timer);
+    bar2.timer = setTimeout(() => bar2Free(false), 700);
+  }
+
+  function bar2Free(now) {
+    clearTimeout(bar2.timer);
+    if (root) root.classList.remove('yts-bar-hold');
+    const g = bar2.ghost;
+    bar2.ghost = null;
+    if (!g) return;
+    if (now || !g.animate || motionLevel() === 'off') { g.remove(); return; }
+    g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease', fill: 'forwards' });
+    setTimeout(() => g.remove(), 190);
+  }
+
+  // 在 MutationObserver 里直接调：赶在这一帧画出来之前把新的二级栏摆好
+  function bar2Scan() {
+    const b = bar2El();
+    if (!b || b.dataset.ytsSeen) return;
+    b.dataset.ytsSeen = '1';
+    if (!bar2.ghost) restartAnim(b, 'yts-bar-in');
+    syncSlider(SLIDERS[2]);
+    bar2Free(false);
+    stageSync();
   }
 
   function syncSliders() {
@@ -5283,6 +5326,13 @@
     if (flow.stage.dataset.sig !== sig) {
       flow.stage.dataset.sig = sig;
       const st = flow.stage.style;
+      // 舞台上下挪了：正在退场的那份留在原处，不跟着跳
+      const dy = (parseFloat(st.top) || r.top) - r.top;
+      if (dy) {
+        flow.stage.querySelectorAll(':scope > [data-yts-out]').forEach((n) => {
+          n.style.translate = '0 ' + ((parseFloat((n.style.translate || '0 0').split(' ')[1]) || 0) + dy) + 'px';
+        });
+      }
       st.left = r.left + 'px';
       st.top = r.top + 'px';
       st.width = r.width + 'px';
@@ -5327,10 +5377,13 @@
       [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(' + y + 'px)' }],
       { duration: soft ? 200 : 130, easing: soft ? 'ease' : 'ease-in', fill: 'forwards' }
     );
+    el.dataset.ytsOut = '1';
     let ended = false;
     const end = () => {
       if (ended) return;
       ended = true;
+      delete el.dataset.ytsOut;
+      el.style.translate = '';
       done();
       a.cancel();
     };
@@ -5566,6 +5619,7 @@
     const y = b.getBoundingClientRect().top;
     const act = doc.querySelector('.yts-nav-slider.is-in');
     const side = !b.closest('[class*="secondaryBar-"]');
+    bar2Hold();
     page.dir = side && act ? (y >= act.getBoundingClientRect().top - 4 ? 1 : -1) : 1;
     if (flow.active || (flow.out && Date.now() - flow.outAt < 300)) return;
     const main = contentEl();
@@ -5604,6 +5658,8 @@
     if (dv.el) dvClose(true);
     const prev = page.key;
     page.key = key;
+    // 去的板块没有二级栏：不用占着
+    if (BAR_ROUTES.indexOf(routeOf()) < 0 && /^#\/(task|calendar|schoolcalendar|student\/course|studentTargetDetail|archives|treasureChest)/.test(location.hash)) bar2Free(false);
     page.first = !!first;
     if (!contentEl()) return;
     stageEl();
@@ -5699,6 +5755,7 @@
     pageDone();
     if (!state.enabled) swapStop();
     if (!isTop) return;
+    if (!state.enabled) bar2Free(true);
     dvClose(true);
     // 关掉插件：平台的 iframe 还给它，舞台整个拆掉
     const main = contentEl();
@@ -6233,6 +6290,8 @@
     if (!t || !t.closest || motionLevel() === 'off' || t.closest(SWAP_SKIP)) return;
     const extra = SWAP_BTN[routeOf()];
     const ctl = t.closest(SWAP_CTL) || (extra ? t.closest(extra) : null);
+    // 外壳里只管内容区：侧栏和二级栏是板块切换，另有一套
+    if (ctl && isTop && routeOf() !== 'detail' && !ctl.closest('[class*="PcParentStudentLayout_content-"]')) return;
     if (!ctl || ctl.disabled || ctl.getAttribute('aria-disabled') === 'true') return;
     const box = swapBox(ctl);
     if (!box || box.contains(ctl) || !box.parentElement) return;
@@ -6589,7 +6648,7 @@
 
   new MutationObserver(() => {
     page.lastMut = Date.now();
-    if (isTop && page.boot) scanNative();
+    if (isTop && page.boot) { bar2Scan(); scanNative(); }
     schedule();
   }).observe(doc, { childList: true, subtree: true, characterData: true });
   window.addEventListener('hashchange', () => { syncRoute(); pageStart(false); schedule(); });

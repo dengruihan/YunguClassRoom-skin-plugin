@@ -2995,36 +2995,42 @@ html.yts-on .yts-nav-slider.is-in {
   opacity: 1;
 }
 
-/* ---------- 二级栏：出现 / 收起时高度跟着过渡 ---------- */
+/* ---------- 二级栏：高度一步到位，只有里面的内容淡入。高度一动，下面整页都会跟着跳 ---------- */
 html.yts-on [class*="PcParentStudentLayout_secondaryBar-"] {
   box-sizing: border-box;
   height: 51px;
   overflow: hidden;
-  transition:
-    height var(--yts-d-sec) var(--yts-ease),
-    padding var(--yts-d-sec) var(--yts-ease),
-    opacity 200ms ease,
-    background 0.18s ease,
-    border-color 0.18s ease;
 }
 
 @keyframes yts-bar-in {
   from {
-    height: 0;
-    padding-top: 0;
-    padding-bottom: 0;
     opacity: 0;
   }
   to {
-    height: 51px;
-    padding-top: 8px;
-    padding-bottom: 8px;
     opacity: 1;
   }
 }
 
-html.yts-on [class*="PcParentStudentLayout_secondaryBar-"].yts-bar-in {
-  animation: yts-bar-in var(--yts-d-sec) var(--yts-ease) backwards;
+html.yts-on [class*="PcParentStudentLayout_secondaryBarInner-"]:is(.yts-bar-in *) {
+  animation: yts-bar-in 220ms ease backwards;
+}
+
+/* 平台把二级栏拆掉、还没装回来的那几帧：高度先占着 */
+html.yts-on.yts-bar-hold [class*="PcParentStudentLayout_main-"] > [class*="PcParentStudentLayout_contentShell-"]:first-child {
+  margin-top: var(--yts-bar-h, 51px);
+}
+
+html.yts-on .yts-bar-ghost {
+  position: fixed !important;
+  z-index: 3;
+  margin: 0 !important;
+  pointer-events: none;
+}
+
+html.yts-on .yts-bar-ghost,
+html.yts-on .yts-bar-ghost * {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* 换了板块：二级栏整组菜单换掉，淡入一下 */
