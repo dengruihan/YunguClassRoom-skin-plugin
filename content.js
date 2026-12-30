@@ -5512,10 +5512,13 @@
   }
 
   // 亮出来的这份有点旧：后面悄悄加载一份新的，好了原位换上。用户已经动手了就不换
-  function keepRefresh(rec, force) {
-    if (Date.now() - (rec.again || 0) < 8000) return; // 已经在换了
+  // must：刚写过东西，正在换的那份可能还是旧的，丢掉重来
+  function keepRefresh(rec, force, must) {
+    if (!must && Date.now() - (rec.again || 0) < 8000) return; // 已经在换了
+    if (rec.next && !rec.next.ready) keepDrop(rec.next);
     rec.again = Date.now();
     const fresh = keepNew(rec.src, null);
+    rec.next = fresh;
     fresh.el.style.cssText = rec.el.style.cssText;
     fresh.onready = () => {
       rec.again = 0;
@@ -6013,7 +6016,7 @@
       // 在详情里交过、改过东西：列表悄悄换一份新的
       if (!wrote || now) return;
       const rec = flow.frames.find((f) => f.el === from);
-      if (rec && rec === flow.active) keepRefresh(rec, true);
+      if (rec && rec === flow.active) keepRefresh(rec, true, true);
       else if (from && from === flow.native) { try { from.contentWindow.location.reload(); } catch (e) { /* 忽略 */ } }
     };
     const lv = motionLevel();
