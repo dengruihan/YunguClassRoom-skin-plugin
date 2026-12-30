@@ -6015,8 +6015,8 @@
       if (dv.el === el) { dv.el = null; dv.frame = null; dv.pre = null; }
       // 在详情里交过、改过东西：列表悄悄换一份新的
       if (!wrote || now) return;
-      const rec = flow.frames.find((f) => f.el === from);
-      if (rec && rec === flow.active) keepRefresh(rec, true, true);
+      const rec = flow.active; // 开着详情时后面那份列表可能已经换过，认现在亮着的
+      if (rec) keepRefresh(rec, true, true);
       else if (from && from === flow.native) { try { from.contentWindow.location.reload(); } catch (e) { /* 忽略 */ } }
     };
     const lv = motionLevel();
