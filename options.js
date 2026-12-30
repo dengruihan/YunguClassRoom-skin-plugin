@@ -120,15 +120,17 @@
     segSet('tzSeg', settings.tz);
     segSet('langSeg', lang);
     $('tzHint').textContent = settings.tz === 'local'
-      ? '按电脑时区（' + localTzLabel() + '）：卡片上的截止时间会换算成电脑时区，倒计时对着同一个时刻算'
-      : '默认按北京时间：平台写的截止时间原样保留，倒计时按北京时间算';
+      ? '截止时间换算成 ' + localTzLabel() + '，任务列表和任务详情一起变'
+      : '和平台写的截止时间一致';
     document.documentElement.dataset.theme = effectiveDark(settings.theme) ? 'dark' : 'light';
     $('motionHint').textContent = reduceMq.matches
       ? '系统开了「减少动态效果」，这里按「精简」处理'
-      : '页面切换、侧栏滑块、列表重排的过渡动画；关掉后全部立即完成';
+      : '页面切换、侧栏选中底、列表重排时的过渡';
     $('themeHint').textContent = settings.theme === 'system'
-      ? '跟随系统：系统外观现在是' + (mq.matches ? '深色' : '浅色') + '，云谷课堂跟着变'
+      ? '系统现在是' + (mq.matches ? '深色' : '浅色') + '，云谷课堂跟着变'
       : '已固定为' + (settings.theme === 'dark' ? '深色' : '浅色') + '，不随系统变化';
+    $('rowEvery').classList.toggle('is-idle', settings.splash === false);
+    $('rowDir').classList.toggle('is-idle', settings.sort === 'default');
     const v = 'v' + chrome.runtime.getManifest().version;
     $('ver').textContent = v;
     $('ver2').textContent = v;
@@ -438,6 +440,7 @@
   $('splash').addEventListener('change', () => {
     settings.splash = $('splash').checked;
     save();
+    render();
   });
 
   $('insights').addEventListener('change', () => {
@@ -515,6 +518,19 @@
 
   if (mq.addEventListener) mq.addEventListener('change', render);
   else if (mq.addListener) mq.addListener(render);
+
+  /* ---------- 左侧目录：滚到哪一节就亮哪一节 ---------- */
+  const links = Array.from(document.querySelectorAll('#nav a'));
+  function markNav() {
+    let cur = links[0];
+    links.forEach((a) => {
+      const sec = document.querySelector(a.getAttribute('href'));
+      if (sec && sec.getBoundingClientRect().top < 160) cur = a;
+    });
+    links.forEach((a) => a.setAttribute('aria-current', String(a === cur)));
+  }
+  window.addEventListener('scroll', markNav, { passive: true });
+  markNav();
 
   /* ---------- 启动 ---------- */
   chrome.storage.local.get([KEY], (res) => {

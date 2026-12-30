@@ -1,11 +1,11 @@
 /*
  * 云谷任务 · 换肤 —— 内容脚本
  * 在 task.yungu.org 的所有 frame 里运行，只对「我的任务」列表（#/task）做这些事：
- *   1. 给未交的任务卡追加一个倒计时标记，并写入紧急度与时间桶
+ *   1. 给每张任务卡追加日期列；未交的再追加倒计时，并写入紧急度与时间桶
  *   2. 在页签下方追加一条工具条：
- *        待完成页签     → 快捷筛选（只作用于当前页）
+ *        待完成页签     → 快捷筛选 + 往后两周的日期条（都只作用于当前页）
  *        已交 / 已归档  → 排序（默认 / 提交时间 / 截止时间 / 发布时间）
- *        右侧常驻       → 深色模式开关、排序后的翻页
+ *        右侧常驻       → 总数、排序后的翻页
  *   3. 按插件开关切换 <html> 上的 yts-on / yts-dark
  * 不改站点原有 DOM 结构，只做追加；样式全部在 content.css。
  *
@@ -51,11 +51,12 @@
   };
   const hasExt = typeof chrome !== 'undefined' && !!chrome.storage && !!chrome.storage.local;
 
-  const CARD = '[class*="studentTabCardBox___"]';
-  const GROUP = '[class*="studentSortCard___"]';
+  // 组件切换时盖在上面的旧画面（.yts-held）是列表的副本，不能算进来
+  const CARD = '[class*="studentTabCardBox___"]:not(.yts-held *)';
+  const GROUP = '[class*="studentSortCard___"]:not(.yts-held *)';
   const HEAD = '[class*="taskHead___"]';
   const TABBAR = '[class*="tabbar___"]';
-  const CONTENT = '[class*="taskContent___"]';
+  const CONTENT = '[class*="taskContent___"]:not(.yts-held):not(.yts-held *)';
   // 界面切成英文后状态文案也变了（To submit / Submitted / Confirmed / Archived），
   // 两套语言都要认；带 not 的（Not Submitted）不能算已完成
   const DONE = /已交|已确认|已归档|已上交|(?<!not\s)(submitted|confirmed|archived)/i;
@@ -65,11 +66,12 @@
 
   const CHIPS = [
     { key: 'all', label: '全部' },
-    { key: 'today', label: '今天' },
-    { key: 'tomorrow', label: '明天' },
     { key: 'week', label: '7 天内' },
     { key: 'overdue', label: '已逾期' },
   ];
+  // 日期条画几天；再往后的合成一格「更晚」。筛选键：d:YYYY-MM-DD 某一天，late 更晚
+  const STRIP_DAYS = 14;
+  const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
   // short：合并下拉被挤窄时占位文字用的短名（见 fitMergeText）
   const SORTS = [
@@ -86,8 +88,6 @@
     sort_deadline: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     sort_publish: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
     filter_all: '<path d="M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
-    filter_today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
-    filter_tomorrow: '<path d="M17 18a5 5 0 0 0-10 0M12 9V2M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42M23 22H1M8 6l4-4 4 4"/>',
     filter_week: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
     filter_overdue: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>',
     dir_up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
@@ -138,60 +138,9 @@
   let emptyEl = null;
   let timer = 0;
 
-  /* ---------- 连续曲率圆角（squircle）token ----------
-   * CSS 的 border-radius 只能画圆弧；连续曲率要用 SVG 遮罩 + 九宫格来画。
-   * 这里按名义半径生成几套 SVG，注入成 CSS 变量，样式表里直接引用：
-   *   --yts-sq-<r>-mask   遮罩（裁出 squircle）
-   *   --yts-sq-<r>-line   浅色发丝边 / -line-d 深色发丝边
-   *   --yts-sq-<r>-fill   阴影层的形状
-   *   --yts-sq-<r>-ring   环形遮罩：把阴影层的内部挖掉，只留落在卡片外面的阴影
-   *                       （洞必须是透明的：mask 走 alpha 通道，画成黑色等于没挖）
-   *   --yts-sq-<r>-s      表面切片宽度（数字），-ss 是阴影层切片宽度
-   */
+  // 连续曲率圆角的贝塞尔系数。页面上的圆角走 CSS 的 corner-shape，这里只给课表导出图片
+  // 的 canvas 用（schedSquircle）
   const SQ_K = { e: 1.528665, a: 1.088493, b: 0.868407, p1: 0.074911, p2: 0.631494, c: 0.169060, d: 0.372824 };
-  const SQ_RADII = [6, 9, 12, 16, 20];
-  const SQ_OUTSET = 24;
-
-  function sqPath(r, w, h, inset) {
-    const E = SQ_K.e * r, A = SQ_K.a * r, B = SQ_K.b * r;
-    const P1 = SQ_K.p1 * r, P2 = SQ_K.p2 * r, C = SQ_K.c * r, D = SQ_K.d * r;
-    const x0 = inset, y0 = inset, x1 = w - inset, y1 = h - inset;
-    const f = (n) => +n.toFixed(3);
-    return [
-      'M', f(x0), f(y0 + E),
-      'C', f(x0), f(y0 + A), f(x0), f(y0 + B), f(x0 + P1), f(y0 + P2),
-      'C', f(x0 + C), f(y0 + D), f(x0 + D), f(y0 + C), f(x0 + P2), f(y0 + P1),
-      'C', f(x0 + B), f(y0), f(x0 + A), f(y0), f(x0 + E), f(y0),
-      // 右上：左上角沿 x 镜像过来，方向反过来走（从顶边拐到右边）
-      'L', f(x1 - E), f(y0),
-      'C', f(x1 - A), f(y0), f(x1 - B), f(y0), f(x1 - P2), f(y0 + P1),
-      'C', f(x1 - D), f(y0 + C), f(x1 - C), f(y0 + D), f(x1 - P1), f(y0 + P2),
-      'C', f(x1), f(y0 + B), f(x1), f(y0 + A), f(x1), f(y0 + E),
-      // 右下
-      'L', f(x1), f(y1 - E),
-      'C', f(x1), f(y1 - A), f(x1), f(y1 - B), f(x1 - P1), f(y1 - P2),
-      'C', f(x1 - C), f(y1 - D), f(x1 - D), f(y1 - C), f(x1 - P2), f(y1 - P1),
-      'C', f(x1 - B), f(y1), f(x1 - A), f(y1), f(x1 - E), f(y1),
-      // 左下：右下角沿 x 镜像过来，方向反过来走（从底边拐到左边）
-      'L', f(x0 + E), f(y1),
-      'C', f(x0 + A), f(y1), f(x0 + B), f(y1), f(x0 + P2), f(y1 - P1),
-      'C', f(x0 + D), f(y1 - C), f(x0 + C), f(y1 - D), f(x0 + P1), f(y1 - P2),
-      'C', f(x0), f(y1 - B), f(x0), f(y1 - A), f(x0), f(y1 - E),
-      'Z'
-    ].join(' ');
-  }
-
-  function sqSlice(r) {
-    return Math.ceil(SQ_K.e * r) + 2;
-  }
-
-  function sqUrl(svg) {
-    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
-  }
-
-  function sqSvg(size, inner) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' + inner + '</svg>';
-  }
 
   // 阻尼弹簧的位移曲线，采样成 linear()：给滑块和卡片重排用
   function springEasing(duration, stiffness, damping, steps) {
@@ -212,33 +161,13 @@
   function injectTokens() {
     if (!root || root.__ytsTokens) return;
     root.__ytsTokens = true;
-    const css = [];
     // 浏览器不支持 linear() 时退回一条带轻微回弹的贝塞尔
     const spring = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('transition-timing-function', 'linear(0, 1)')
-      ? springEasing(0.46, 300, 26, 24)
+      ? springEasing(0.42, 340, 32, 24)
       : 'cubic-bezier(0.34, 1.36, 0.64, 1)';
-    css.push('--yts-spring:' + spring);
-    SQ_RADII.forEach((r) => {
-      const s = sqSlice(r);
-      const size = s * 2 + 16;
-      const d0 = sqPath(r, size, size, 0);
-      const d1 = sqPath(r, size, size, 0.5);
-      const ss = SQ_OUTSET + s;
-      const sSize = ss * 2 + 16;
-      const dA = sqPath(r, sSize, sSize, SQ_OUTSET);
-      css.push(
-        '--yts-sq-' + r + '-s:' + s,
-        '--yts-sq-' + r + '-ss:' + ss,
-        '--yts-sq-' + r + '-mask:' + sqUrl(sqSvg(size, '<path d="' + d0 + '" fill="#fff"/>')),
-        '--yts-sq-' + r + '-line:' + sqUrl(sqSvg(size, '<path d="' + d1 + '" fill="none" stroke="rgba(55,53,47,.14)" stroke-width="1"/>')),
-        '--yts-sq-' + r + '-line-d:' + sqUrl(sqSvg(size, '<path d="' + d1 + '" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="1"/>')),
-        '--yts-sq-' + r + '-fill:' + sqUrl(sqSvg(sSize, '<path d="' + dA + '" fill="#0f0f0f"/>')),
-        '--yts-sq-' + r + '-ring:' + sqUrl(sqSvg(sSize, '<path fill-rule="evenodd" fill="#fff" d="M0 0H' + sSize + 'V' + sSize + 'H0Z ' + dA + '"/>'))
-      );
-    });
     const st = doc.createElement('style');
     st.id = 'yts-tokens';
-    st.textContent = 'html.yts-on{' + css.join(';') + '}';
+    st.textContent = 'html.yts-on{--yts-spring:' + spring + '}';
     (doc.head || doc.documentElement).appendChild(st);
   }
 
@@ -642,13 +571,22 @@
     return { label: label, level: level };
   }
 
-  // 「今天 / 明天 / 7 天内」按显示时区划天，和卡片上写的截止时间对得上
+  // 「7 天内」按显示时区划天，和卡片上写的截止时间对得上
   function bucket(ts, now) {
     if (ts < now) return 'overdue';
-    if (ts < dayStart(now, 1)) return 'today';
-    if (ts < dayStart(now, 2)) return 'tomorrow';
     if (ts < dayStart(now, 8)) return 'week';
     return 'later';
+  }
+
+  // 显示时区下的日期键（YYYY-MM-DD），日期列和日期条都用它对
+  function dayKey(ts) {
+    const p = tzParts(ts);
+    return p.y + '-' + pad(p.mo) + '-' + pad(p.d);
+  }
+
+  function weekday(ts) {
+    const p = tzParts(ts);
+    return WEEK[new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay()];
   }
 
   function setData(el, name, value) {
@@ -811,9 +749,46 @@
     }
   }
 
+  /* ---------- 日期列 ---------- */
+  // 每条任务最左边写截止那天：几号 + 月份星期。隔了半年以上的写年份，星期已经没意义了。
+  function renderDate(card, ts, now) {
+    let el = card.querySelector('.yts-date');
+    if (ts === null) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = doc.createElement('span');
+      el.className = 'yts-date';
+      el.appendChild(doc.createElement('b'));
+      el.appendChild(doc.createElement('small'));
+      card.appendChild(el);
+    }
+    const p = tzParts(ts);
+    setText(el.firstChild, String(p.d));
+    setText(el.lastChild, Math.abs(ts - now) < 180 * DAY ? p.mo + '月 ' + weekday(ts) : p.y + '/' + p.mo);
+  }
+
+  // 同一天的几条挨在一起时，日期只在第一条写（像日程本那样）。
+  // 被筛掉的不算：第一条藏起来了，日期要顺到下一条。
+  function markSameDay() {
+    let prev = '';
+    let group = null;
+    doc.querySelectorAll(CARD).forEach((box) => {
+      if (box.classList.contains('yts-hidden') || box.classList.contains('yts-flip-out')) return;
+      const g = box.closest(GROUP);
+      const day = box.dataset.ytsDay || '';
+      if (day && day === prev && g === group) setData(box, 'ytsSame', '1');
+      else if (box.dataset.ytsSame) delete box.dataset.ytsSame;
+      prev = day;
+      group = g;
+    });
+  }
+
   /* ---------- 倒计时标记 ---------- */
   function enhance() {
     const now = Date.now();
+    const todo = isTodoTab();
     let index = 0;
     doc.querySelectorAll(CARD).forEach((box) => {
       const card = box.querySelector('[class*="studentCard___"]');
@@ -834,6 +809,14 @@
       const raw = deadEl ? deadlineRaw(deadEl) : '';
       const ts = parseDeadline(raw);
       if (deadEl && ts !== null) renderDeadline(deadEl, raw, ts);
+      renderDate(card, ts, now);
+      if (ts !== null) setData(box, 'ytsDay', dayKey(ts));
+      else if (box.dataset.ytsDay) delete box.dataset.ytsDay;
+      // 「待完成」里的「未交」不用每条都写
+      if (statusEl) {
+        const plain = todo && /^(未交|to submit|not submitted)$/i.test(status);
+        if (plain !== statusEl.hasAttribute('data-yts-plain')) statusEl.toggleAttribute('data-yts-plain', plain);
+      }
       const pending = ts !== null && !DONE.test(status);
       let chip = card.querySelector('.yts-due');
 
@@ -852,6 +835,105 @@
       setText(chip, info.label);
       setData(box, 'ytsLevel', info.level);
       setData(box, 'ytsBucket', bucket(ts, now));
+    });
+    if (!todo) markSameDay(); // 待完成页签在筛选之后再算（applyFilter）
+  }
+
+  /* ---------- 两周条 ---------- */
+  // 往后 14 天每天一格，格子里的点是那天要交几项；点一格只看那一天，再点一次看全部。
+  let strip = null;
+
+  function ensureStrip() {
+    const show = isTodoTab();
+    if (!strip || !strip.isConnected) {
+      strip = doc.createElement('div');
+      strip.className = 'yts-strip';
+      strip.hidden = true;
+      const box = doc.createElement('div');
+      box.className = 'yts-strip-in';
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', '按截止日期查看');
+      box.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('.yts-day') : null;
+        if (!b || (b.dataset.n === '0' && b.getAttribute('aria-pressed') !== 'true')) return;
+        state.filter = state.filter === b.dataset.key ? 'all' : b.dataset.key;
+        applyFilter();
+      });
+      strip.appendChild(box);
+      doc.body.appendChild(strip);
+    }
+    if (strip.hidden !== !show) strip.hidden = !show;
+  }
+
+  // list：[{ day, level }]，当前课程下还没到期的任务
+  function renderStrip(list) {
+    if (!strip || strip.hidden) return;
+    const box = strip.firstChild;
+    const now = Date.now();
+    const cells = [];
+    for (let i = 0; i < STRIP_DAYS; i++) {
+      // 取当天正午，夏令时切换那天也不会跨到隔壁
+      const ts = dayStart(now, i) + DAY / 2;
+      const p = tzParts(ts);
+      cells.push({ key: 'd:' + dayKey(ts), top: i === 0 ? '今天' : i === 1 ? '明天' : weekday(ts), num: p.d === 1 ? p.mo + '/1' : String(p.d), full: p.mo + '月' + p.d + '日 ' + weekday(ts), items: [] });
+    }
+    const last = cells[STRIP_DAYS - 1].key.slice(2);
+    const late = { key: 'late', top: '更晚', num: '', full: '两周以后', items: [] };
+    list.forEach((t) => {
+      const c = cells.find((x) => x.key === 'd:' + t.day);
+      if (c) c.items.push(t);
+      else if (t.day > last) late.items.push(t);
+    });
+    late.num = String(late.items.length);
+    cells.push(late);
+    // 选中的那天已经不在条上了（跨了零点）：回到全部
+    if (/^d:/.test(state.filter) && !cells.some((c) => c.key === state.filter)) {
+      state.filter = 'all';
+      schedule();
+    }
+    const sig = cells.map((c) => c.key).join('|');
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.textContent = '';
+      cells.forEach((c, i) => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'yts-day' + (i === 0 ? ' is-today' : '') + (c.key === 'late' ? ' is-late' : '');
+        b.dataset.key = c.key;
+        ['yts-day-w', 'yts-day-n', 'yts-day-d'].forEach((cls) => {
+          const s = doc.createElement('span');
+          s.className = cls;
+          b.appendChild(s);
+        });
+        box.appendChild(b);
+      });
+    }
+    const ORDER = ['critical', 'soon', 'week', 'later'];
+    cells.forEach((c, i) => {
+      const b = box.children[i];
+      const n = c.items.length;
+      setText(b.children[0], c.top);
+      setText(b.children[1], c.num);
+      setData(b, 'n', String(n));
+      setData(b, 'level', ORDER.find((l) => c.items.some((t) => t.level === l)) || 'later');
+      const label = c.full + (n ? '，' + n + ' 项' : '，没有任务');
+      if (b.getAttribute('aria-label') !== label) { b.setAttribute('aria-label', label); b.title = label; }
+      const on = String(state.filter === c.key);
+      if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on);
+      const off = String(n === 0 && on !== 'true');
+      if (b.getAttribute('aria-disabled') !== off) b.setAttribute('aria-disabled', off);
+      const tab = off === 'true' ? -1 : 0;
+      if (b.tabIndex !== tab) b.tabIndex = tab;
+      const dots = b.children[2];
+      const want = c.key === 'late' ? 0 : Math.min(n, 4);
+      if (dots.childElementCount !== want) {
+        dots.textContent = '';
+        for (let k = 0; k < want; k++) {
+          const dot = doc.createElement('i');
+          if (k === 3) dot.className = 'is-more';
+          dots.appendChild(dot);
+        }
+      }
     });
   }
 
@@ -965,6 +1047,14 @@
       schedule();
       return;
     }
+    if (msg.name === 'net') {
+      net.busy = !!(msg.payload && msg.payload.busy);
+      return;
+    }
+    if (msg.name === 'wrote') {
+      if (inDetailLayer()) frameTell('yts-dv-wrote');
+      return;
+    }
     if (msg.name === 'overview') {
       xqOnData(msg.payload);
       return;
@@ -1076,6 +1166,23 @@
       page += 1;
     }
     return all;
+  }
+
+  const ahead = { sig: '', at: 0, job: null };
+
+  // 鼠标移到「已交」「已归档」上：整张列表先取起来，点下去就不用等排序
+  function loadAhead(e) {
+    const li = e.target && e.target.closest ? e.target.closest(TABBAR + ' li') : null;
+    if (!li || !state.enabled || !isListFrame() || (state.sort === 'default' && !state.course)) return;
+    const status = li.id === 'tab1' ? 2 : li.id === 'tab2' ? 1 : 0;
+    if (!status || status === statusOf()) return;
+    const s = taskState() || {};
+    const p = { status: status, courseId: s.courseId || '', keyword: s.keyWord || '', semesterId: status === 1 ? s.semesterId || '' : '' };
+    const sig = sigOf(p);
+    if (ahead.sig === sig && Date.now() - ahead.at < 8000) return;
+    ahead.sig = sig;
+    ahead.at = Date.now();
+    ahead.job = loadAll(p).catch(() => null);
   }
 
   async function currentUserId() {
@@ -1254,7 +1361,10 @@
     renderBar();
     try {
       if (!sort.all || sort.sig !== sig) {
-        const all = await loadAll(p);
+        // 鼠标移到页签上时已经先取了一份
+        const early = ahead.sig === sig && Date.now() - ahead.at < 8000 ? await ahead.job : null;
+        ahead.sig = '';
+        const all = early || await loadAll(p);
         const st = taskState();
         if (!st || sigOf(paramsOf(st)) !== sig) {
           // 加载期间查询条件又变了：丢掉这份数据，等下一轮重新取
@@ -1440,7 +1550,7 @@
       { label: '方向', items: dirItems },
     ], ['筛选与排序', '筛选排序', '筛选']);
     const f = CHIPS.find((x) => x.key === state.filter);
-    const fLabel = f ? f.label : '';
+    const fLabel = f ? f.label : state.filter === 'late' ? '更晚' : state.filter.slice(7).replace(/^0/, '').replace(/-0?/, '月') + '日';
     syncMerge(parts.mergeFilter.sel, [
       { label: '时间', items: filterItems },
       { label: '课程', items: courseItems },
@@ -1887,6 +1997,7 @@
     if (!head) {
       if (bar) { bar.remove(); bar = null; parts = null; }
       if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+      if (strip) { strip.remove(); strip = null; }
       root.classList.remove('yts-has-bar');
       root.style.setProperty('--yts-bar-h', '0px');
       return;
@@ -1895,11 +2006,23 @@
     if (!emptyEl || !emptyEl.isConnected) {
       emptyEl = doc.createElement('div');
       emptyEl.className = 'yts-empty';
-      emptyEl.textContent = '这个筛选下没有任务';
+      const text = doc.createElement('span');
+      text.textContent = '这个筛选下没有任务';
+      const back = doc.createElement('button');
+      back.type = 'button';
+      back.textContent = '看全部任务';
+      back.addEventListener('click', () => {
+        state.filter = 'all';
+        if (state.course) setCourse('');
+        else applyFilter();
+      });
+      emptyEl.appendChild(text);
+      emptyEl.appendChild(back);
       emptyEl.hidden = true;
       doc.body.appendChild(emptyEl);
     }
     root.classList.add('yts-has-bar');
+    ensureStrip();
     layoutBar();
     fitBar();
     if (!isTodoTab()) {
@@ -1914,8 +2037,9 @@
   function layoutBar() {
     const head = doc.querySelector(HEAD);
     if (!head) return;
-    // 顶栏是固定定位的：把它的高度写回变量，列表容器据此把内容顶下去
-    root.style.setProperty('--yts-head-h', head.offsetHeight + 'px');
+    // 顶栏是固定定位的：把它（加上两周条）的高度写回变量，列表容器据此把内容顶下去
+    const h = head.offsetHeight + (strip && !strip.hidden ? strip.offsetHeight : 0);
+    root.style.setProperty('--yts-head-h', h + 'px');
   }
 
   /* ---------- 窄窗口：工具条逐级折叠（不让位、不折行） ---------- */
@@ -2005,7 +2129,9 @@
     const changed = root.dataset.ytsFilterSig !== undefined && root.dataset.ytsFilterSig !== sig;
     if (changed) flipCapture();
     if (root.dataset.ytsFilter !== key) root.dataset.ytsFilter = key;
-    const counts = { all: 0, today: 0, tomorrow: 0, week: 0, overdue: 0 };
+    const counts = { all: 0, week: 0, overdue: 0 };
+    const days = [];
+    const lastDay = dayKey(dayStart(Date.now(), STRIP_DAYS - 1) + DAY / 2);
     let shown = 0;
     const groups = doc.querySelectorAll(GROUP);
 
@@ -2018,19 +2144,20 @@
       let leaving = 0;
       group.querySelectorAll(CARD).forEach((box) => {
         const b = box.dataset.ytsBucket || 'none';
+        const day = box.dataset.ytsDay || '';
         const courseOk = !state.course || cardCourse(box) === state.course;
         if (courseOk) {
           counts.all += 1;
-          if (b !== 'none') {
-            counts[b] = (counts[b] || 0) + 1;
-            if (b === 'today' || b === 'tomorrow') counts.week += 1; /* week 桶已经由上一行计过，再加会翻倍 */
-          }
+          if (b !== 'none') counts[b] = (counts[b] || 0) + 1;
+          if (b === 'week' || b === 'later') days.push({ day: day, level: box.dataset.ytsLevel });
         }
         const byTime = key === 'all'
           ? true
-          : key === 'week'
-            ? (b === 'today' || b === 'tomorrow' || b === 'week')
-            : b === key;
+          : key === 'late'
+            ? b === 'later' && day > lastDay
+            : /^d:/.test(key)
+              ? (b === 'week' || b === 'later') && day === key.slice(2)
+              : b === key;
         const show = courseOk && byTime;
         const out = box.classList.contains('yts-flip-out');
         if (show) {
@@ -2070,14 +2197,21 @@
         const k = b.dataset.key;
         b.setAttribute('aria-pressed', String(k === key));
         const n = b.querySelector('.yts-chip-n');
+        setData(b, 'n', String(counts[k] || 0));
         rollText(n, String(counts[k] || 0));
       });
       const sum = bar.querySelector('.yts-bar-label');
-      tickText(sum, key === 'all' && !state.course ? '共 ' + counts.all + ' 项' : '显示 ' + shown + ' / ' + counts.all + ' 项');
+      // 平台一页只给 10 项，筛选和日期条都只看得到这一页：多于一页时说清楚
+      const more = platformTotal() > domTotal();
+      tickText(sum, key === 'all' && !state.course
+        ? '共 ' + (more ? platformTotal() + ' 项 · 日期条只算本页' : counts.all + ' 项')
+        : '显示 ' + shown + ' / ' + domTotal() + ' 项');
       // 数量文字变了、筛选变了，合并下拉的文案和档位都要跟着刷新
       renderMerge();
       fitBar();
     }
+    renderStrip(days);
+    markSameDay();
     if (emptyEl) emptyEl.hidden = !((key !== 'all' || state.course) && shown === 0);
     if (root.dataset.ytsFilterSig !== sig) root.dataset.ytsFilterSig = sig;
     if (changed) flipPlay();
@@ -2109,13 +2243,14 @@
       delete el.dataset.ytsShown;
     });
 
-    const dirty = bar || tabInd || doc.querySelector('.yts-due, .yts-bar, .yts-empty, .yts-submit, .yts-hidden, [data-yts-level], [data-yts-count]');
+    const dirty = bar || tabInd || doc.querySelector('.yts-date, .yts-due, .yts-bar, .yts-strip, .yts-empty, .yts-submit, .yts-hidden, [data-yts-level], [data-yts-count]');
     if (!dirty) return;
     if (bar) { bar.remove(); bar = null; parts = null; }
     if (emptyEl) { emptyEl.remove(); emptyEl = null; }
+    if (strip) { strip.remove(); strip = null; }
     if (tabInd) { tabInd.remove(); tabInd = null; }
     flipReset();
-    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-list-anim', 'yts-need-room');
+    root.classList.remove('yts-has-bar', 'yts-own', 'yts-scrolled', 'yts-flip-pending', 'yts-need-room');
     if (tipEl) { tipEl.remove(); tipEl = null; }
     if (measureEl) { measureEl.remove(); measureEl = null; }
     fitSig = '';
@@ -2123,9 +2258,12 @@
     doc.querySelectorAll('[data-yts-scroll]').forEach((n) => { delete n.dataset.ytsScroll; });
     doc.querySelectorAll('[data-yts-has]').forEach((n) => n.removeAttribute('data-yts-has'));
     state.course = '';
-    doc.querySelectorAll('.yts-due, .yts-submit').forEach((n) => n.remove());
+    doc.querySelectorAll('.yts-date, .yts-due, .yts-submit').forEach((n) => n.remove());
     doc.querySelectorAll('.yts-hidden').forEach((n) => n.classList.remove('yts-hidden'));
-    doc.querySelectorAll('[data-yts-level], [data-yts-bucket]').forEach((n) => {
+    doc.querySelectorAll('[data-yts-plain]').forEach((n) => n.removeAttribute('data-yts-plain'));
+    doc.querySelectorAll('[data-yts-level], [data-yts-bucket], [data-yts-day]').forEach((n) => {
+      delete n.dataset.ytsDay;
+      delete n.dataset.ytsSame;
       delete n.dataset.ytsLevel;
       delete n.dataset.ytsBucket;
     });
@@ -3218,6 +3356,46 @@
     scoreRate.sig = sig;
   }
 
+  /* ---------- 任务详情页的时间 ---------- */
+  // 详情页顶上的「截止时间」和标题下的「发布于」也是平台按北京时间写的。设置选了「电脑时区」
+  // 时跟着换算，和任务列表写的是同一个时刻。只认「年-月-日 时:分」这一段，前后的文案
+  // （中英文都有）原样留着；只改 nodeValue、不换节点，原文记在 WeakMap 里，切回来或关掉插件时还原。
+  // 老师写在正文里的时间不归平台管，不动。
+  const DETAIL_TIME = /\d{4}[-/.]\d{1,2}[-/.]\d{1,2} +\d{1,2}:\d{2}/;
+  const detailTimes = new WeakMap(); // 文本节点 → { raw 平台原文, shown 我们写上去的 }
+
+  function detailTimeNodes() {
+    const out = [];
+    doc.querySelectorAll('.student-task-meta > span, .student-task-publisher').forEach((el) => {
+      el.childNodes.forEach((n) => { if (n.nodeType === 3) out.push(n); });
+    });
+    return out;
+  }
+
+  function detailTimesEnsure() {
+    const local = useLocalTz();
+    detailTimeNodes().forEach((n) => {
+      const cur = n.nodeValue || '';
+      const rec = detailTimes.get(n);
+      // 和我们写的对不上，说明平台自己改过这段文字（React 复用节点换任务），以新文字为准
+      const raw = rec && rec.shown === cur ? rec.raw : cur;
+      const want = local
+        ? raw.replace(DETAIL_TIME, (m) => localDeadlineText(m, parseDeadline(m)) || m)
+        : raw;
+      if (want === raw) detailTimes.delete(n);
+      else detailTimes.set(n, { raw: raw, shown: want });
+      if (cur !== want) n.nodeValue = want;
+    });
+  }
+
+  function detailTimesRemove() {
+    detailTimeNodes().forEach((n) => {
+      const rec = detailTimes.get(n);
+      if (rec && rec.shown === n.nodeValue) n.nodeValue = rec.raw;
+      detailTimes.delete(n);
+    });
+  }
+
   /* ---------- 任务详情页：把正文里的链接认出来（蓝色 + 左侧 icon + 新开标签页） ---------- */
   // 平台正文里的 <a> 没有 target，颜色和正文一样、也没有下划线，点一下就把详情页整个跳走；
   // 直接粘进来的裸链接更只是一段普通文字。这里统一打上 data-yts-link：颜色和左侧 icon 交给
@@ -3720,7 +3898,7 @@
     // 标题
     g.textBaseline = 'middle';
     g.textAlign = 'left';
-    g.fillStyle = '#37352f';
+    g.fillStyle = '#161b26';
     g.font = '600 18px ' + FONT;
     g.fillText('课表' + (m.range ? '  ' + m.range : ''), ox, PAD + 12);
 
@@ -3731,7 +3909,7 @@
       g.rect(ox, oy, m.width, m.height);
       g.clip();
       g.globalAlpha = 0.07;
-      g.fillStyle = '#37352f';
+      g.fillStyle = '#161b26';
       g.font = '14px ' + FONT;
       g.translate(ox, oy);
       g.rotate(-Math.PI / 14);
@@ -3748,9 +3926,9 @@
     m.cols.forEach((c) => {
       const x = ox + c.x;
       const y = oy + c.y;
-      g.fillStyle = c.today ? '#eef4ff' : '#f7f7f5';
+      g.fillStyle = c.today ? '#e6edfd' : '#f2f4f8';
       g.fillRect(x, y, c.w, c.h);
-      g.fillStyle = c.today ? '#2383e2' : '#37352f';
+      g.fillStyle = c.today ? '#2b5bd7' : '#161b26';
       g.font = (c.today ? '600 ' : '500 ') + '13px ' + FONT;
       g.textAlign = 'center';
       g.fillText(c.label, x + c.w / 2, y + c.h / 2);
@@ -3758,7 +3936,7 @@
     });
 
     // 列分隔线
-    g.strokeStyle = '#e9e9e7';
+    g.strokeStyle = '#e3e7ef';
     g.lineWidth = 1;
     m.cols.forEach((c) => {
       const x = Math.round(ox + c.x) + 0.5;
@@ -3769,7 +3947,7 @@
     });
 
     // 时间轴
-    g.fillStyle = '#787774';
+    g.fillStyle = '#677084';
     g.font = '12px ' + FONT;
     m.hours.forEach((hr) => { g.fillText(hr.text, ox + hr.x, oy + hr.y + hr.h / 2); });
 
@@ -3782,7 +3960,7 @@
       if (w < 6 || h < 6) return;
       const r = Math.min(6, w / 2, h / (2 * SQ_K.e));
       schedSquircle(g, x, y, w, h, Math.max(1, r));
-      g.fillStyle = ev.bg && !/rgba\(0, 0, 0, 0\)/.test(ev.bg) ? ev.bg : '#f1f1ef';
+      g.fillStyle = ev.bg && !/rgba\(0, 0, 0, 0\)/.test(ev.bg) ? ev.bg : '#f2f4f8';
       g.fill();
       g.strokeStyle = 'rgba(15, 15, 15, 0.14)';
       g.lineWidth = 1;
@@ -3800,7 +3978,7 @@
       let ty = y + 5;
       lines.forEach((ln) => {
         g.font = (ln.bold ? '600 ' : '400 ') + '11.5px ' + FONT;
-        g.fillStyle = ev.fg || '#37352f';
+        g.fillStyle = ev.fg || '#161b26';
         const wrapped = schedWrap(g, ln.t, w - 10);
         for (let i = 0; i < wrapped.length; i++) {
           if (ty + LH > y + h - 2) return;
@@ -4872,7 +5050,7 @@
   // 页面上还有没有正在转的加载态（骨架屏 / spinner / loading 占位）
   function hasLoading(el) {
     if (!el || !el.querySelectorAll) return false;
-    const list = el.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"]');
+    const list = el.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"], [class*="classmode-loading"]');
     for (let i = 0; i < list.length; i++) {
       if (list[i].getClientRects().length) return true;
     }
@@ -4892,30 +5070,27 @@
     }
   }
 
-  /* ---------- 侧栏 / 二级栏：凹槽里的玻璃滑块 ---------- */
-  // 凹槽（.yts-groove）和滑块（.yts-nav-slider）都是插件自己插进去的节点，
-  // 位置跟着「列表的盒子」和「当前选中项的盒子」走；选中项换了，滑块就滑过去。
+  /* ---------- 侧栏 / 二级栏：选中底 ---------- */
+  // 选中底（.yts-nav-slider）是插件自己插进去的节点，位置跟着「当前选中项的盒子」走；
+  // 选中项换了，它就滑过去。
   const sliders = new Map();
   const SLIDERS = [
     {
       host: '[class*="PcParentStudentLayout_primaryNav-"]',
       list: '[class*="PcParentStudentLayout_primaryNavList-"]',
       active: '[class*="PcParentStudentLayout_navButtonActive-"]',
-      tint: '[class*="PcParentStudentLayout_navButtonIcon-"]',
       axis: 'y',
     },
     {
       host: '[class*="PcParentStudentLayout_utilityNav-"]',
       list: '[class*="PcParentStudentLayout_utilityNavList-"]',
       active: '[class*="PcParentStudentLayout_navButtonActive-"]',
-      tint: '[class*="PcParentStudentLayout_navButtonIcon-"]',
       axis: 'y',
     },
     {
-      host: '[class*="PcParentStudentLayout_secondaryBarInner-"]',
+      host: '[class*="PcParentStudentLayout_secondaryBarInner-"]:not(.yts-bar-ghost *)',
       list: '[class*="PcParentStudentLayout_secondaryMenuList-"]',
       active: '[class*="PcParentStudentLayout_secondaryMenuItemActive-"]',
-      tint: '[class*="PcParentStudentLayout_secondaryMenuSvgIcon-"], [class*="PcParentStudentLayout_secondaryMenuDot-"]',
       axis: 'x',
     },
   ];
@@ -4937,57 +5112,20 @@
     el.style.transform = 'translate(' + b.x + 'px,' + b.y + 'px)';
   }
 
-  // 滑块带一点当前板块的颜色：图标是整块底色（蓝 / 灰点）就用底色，否则用图标字色
-  function tintOf(act, sel) {
-    const el = act.querySelector(sel);
-    if (!el) return '';
-    const cs = getComputedStyle(el);
-    const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor || '');
-    if (m) {
-      const p = m[1].split(',').map((v) => parseFloat(v));
-      if (p.length >= 3 && (p.length < 4 || p[3] > 0.2)) return cs.backgroundColor;
-    }
-    return cs.color || '';
-  }
-
   function syncSlider(cfg) {
     const host = doc.querySelector(cfg.host);
     if (!host) return;
     const list = host.querySelector(cfg.list);
     if (!list) return;
     let rec = sliders.get(host);
-    if (!rec || !rec.slider.isConnected || !rec.groove.isConnected) {
-      const groove = doc.createElement('div');
-      groove.className = 'yts-groove';
-      groove.setAttribute('aria-hidden', 'true');
+    if (!rec || !rec.slider.isConnected) {
       const slider = doc.createElement('div');
       slider.className = 'yts-nav-slider is-init';
       slider.setAttribute('aria-hidden', 'true');
-      slider.dataset.axis = cfg.axis;
-      host.insertBefore(groove, host.firstChild);
       host.appendChild(slider);
-      rec = { slider: slider, groove: groove, key: '', sig: '', box: '', ready: false, timer: 0 };
+      rec = { slider: slider, key: '', sig: '', box: '', ready: false, timer: 0 };
       sliders.set(host, rec);
-      if (!host.dataset.ytsPress) {
-        host.dataset.ytsPress = '1';
-        host.addEventListener('pointerdown', (e) => {
-          const b = e.target && e.target.closest ? e.target.closest('button') : null;
-          const r = sliders.get(host);
-          if (b && list.contains(b) && r) r.slider.classList.add('is-press');
-        });
-        const up = () => { const r = sliders.get(host); if (r) r.slider.classList.remove('is-press'); };
-        window.addEventListener('pointerup', up, true);
-        host.addEventListener('pointerleave', up);
-      }
     }
-    if (cfg.axis === 'x') {
-      const barEl = doc.querySelector('[class*="PcParentStudentLayout_secondaryBar-"]');
-      if (barEl && !barEl.dataset.ytsSeen) {
-        barEl.dataset.ytsSeen = '1';
-        restartAnim(barEl, 'yts-bar-in');
-      }
-    }
-    placeBox(rec.groove, boxOf(host, list));
     const buttons = list.querySelectorAll('button');
     const act = list.querySelector(cfg.active);
     const sig = Array.prototype.map.call(buttons, (b) => (b.textContent || '').trim()).join('|');
@@ -4996,7 +5134,7 @@
     if (!act || !act.getClientRects().length) {
       rec.key = '';
       rec.box = '';
-      rec.slider.classList.remove('is-in', 'is-moving', 'is-press');
+      rec.slider.classList.remove('is-in');
       return;
     }
     const key = Array.prototype.indexOf.call(buttons, act) + ':' + (act.textContent || '').trim();
@@ -5007,7 +5145,6 @@
         // 选中项没换，但它的盒子变了（窗口缩放 / 侧栏变宽 / 条目被压矮）：原地重排，不播滑动
         rec.box = boxKey;
         rec.slider.classList.add('is-init');
-        rec.slider.classList.remove('is-moving');
         placeBox(rec.slider, box);
         clearTimeout(rec.timer);
         const s = rec.slider;
@@ -5015,8 +5152,6 @@
       }
       return;
     }
-    const tint = tintOf(act, cfg.tint);
-    if (tint) rec.slider.style.setProperty('--yts-nav-color', tint);
     const first = !rec.ready || swapped;
     rec.key = key;
     rec.box = boxKey;
@@ -5025,17 +5160,65 @@
     if (first) {
       // 第一次出现 / 整组菜单换掉了：原地淡入，不滑
       rec.slider.classList.add('is-init');
-      rec.slider.classList.remove('is-moving', 'is-in');
+      rec.slider.classList.remove('is-in');
       const show = () => { rec.slider.classList.remove('is-init'); rec.slider.classList.add('is-in'); };
       requestAnimationFrame(() => requestAnimationFrame(show));
       setTimeout(show, 140);
     } else {
       rec.slider.classList.remove('is-init');
-      rec.slider.classList.add('is-in', 'is-moving');
-      clearTimeout(rec.timer);
-      rec.timer = setTimeout(() => rec.slider.classList.remove('is-moving'), 520);
+      rec.slider.classList.add('is-in');
     }
     if (swapped) restartAnim(list, 'yts-swap-in');
+  }
+
+  /* 二级栏只有综合评价 / 未来规划 / 评估练习有。在它们之间切换时，平台会把它拆掉、隔几帧再装一条新的，
+   * 下面的内容就跟着上下跳。点下去时先占住它的高度，盖一份旧的在原位；新的一装上就原地换过去。 */
+  const BAR_ROUTES = ['behavior', 'academic', 'assessment', 'future', 'tests'];
+  const bar2 = { ghost: null, timer: 0 };
+
+  function bar2El() {
+    return doc.querySelector('[class*="PcParentStudentLayout_main-"] > [class*="PcParentStudentLayout_secondaryBar-"]');
+  }
+
+  function bar2Hold() {
+    const b = bar2El();
+    if (!b || b.offsetHeight < 20) return;
+    bar2Free(true);
+    const r = b.getBoundingClientRect();
+    const g = b.cloneNode(true);
+    g.classList.add('yts-bar-ghost');
+    g.classList.remove('yts-bar-in');
+    g.setAttribute('aria-hidden', 'true');
+    g.inert = true;
+    g.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px';
+    doc.body.appendChild(g);
+    bar2.ghost = g;
+    root.style.setProperty('--yts-bar-h', r.height + 'px');
+    root.classList.add('yts-bar-hold');
+    clearTimeout(bar2.timer);
+    bar2.timer = setTimeout(() => bar2Free(false), 700);
+  }
+
+  function bar2Free(now) {
+    clearTimeout(bar2.timer);
+    if (root) root.classList.remove('yts-bar-hold');
+    const g = bar2.ghost;
+    bar2.ghost = null;
+    if (!g) return;
+    if (now || !g.animate || motionLevel() === 'off') { g.remove(); return; }
+    g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease', fill: 'forwards' });
+    setTimeout(() => g.remove(), 190);
+  }
+
+  // 在 MutationObserver 里直接调：赶在这一帧画出来之前把新的二级栏摆好
+  function bar2Scan() {
+    const b = bar2El();
+    if (!b || b.dataset.ytsSeen) return;
+    b.dataset.ytsSeen = '1';
+    if (!bar2.ghost) restartAnim(b, 'yts-bar-in');
+    syncSlider(SLIDERS[2]);
+    bar2Free(false);
+    stageSync();
   }
 
   function syncSliders() {
@@ -5043,88 +5226,919 @@
     for (let i = 0; i < SLIDERS.length; i++) syncSlider(SLIDERS[i]);
   }
 
-  /* ---------- 页面切换：旧内容淡出，新内容就绪后升起 ---------- */
-  // 外壳的 main.content 切页时不重建，只换里面的子节点：离场动画挂在旧子节点上，
-  // 新子节点先被 .yts-page-pending 藏住，等「就绪」再揭幕。
-  // 就绪 = 子节点在 + 没有加载态 + DOM 静默 120ms + （有 iframe 的话）iframe 回报就绪。
-  const page = { on: false, boot: false, t0: 0, timer: 0, lastMut: 0 };
+  /* ---------- 页面切换：不露加载过程 ---------- */
+  // 平台切板块时先把旧内容整个卸掉，再从头加载新的：学习 / 任务 / 日程 / 评估练习是 iframe，
+  // 每次进入都整页重载；其余板块要等接口。中间那段空白和骨架屏就是「不流畅」的来源。
+  // 这里在内容区上面盖一层舞台（.yts-stage），切换全部在舞台上完成：
+  //   · iframe 板块：加载好的 iframe 留在舞台里不销毁，下次进入直接亮出来；常用的几个空闲时
+  //     先备好。平台自己新建的那个 iframe 用不上，置空，不会多加载一遍。
+  //   · 其余板块：离开时留一份画面，再进入先显示它，真内容就绪后原位换上。
+  //   · 都没有（本次打开后第一次进）：短暂显示占位块，就绪后换上。
+  // 旧内容在平台卸载之前就抢下来，才有东西可以淡出。
+  const page = { on: false, boot: false, t0: 0, timer: 0, lastMut: 0, key: '', dir: 1, first: false };
+  const flow = {
+    stage: null,
+    frames: [], // { el, src, ready, touched, at }
+    active: null, // 正在显示的那个 frames 成员
+    out: null, // 平台卸载前抢下来的旧画面
+    outAt: 0,
+    snaps: new Map(), // 板块 key → 画面
+    cover: null, // 真内容就绪前盖在上面的东西（画面或占位块）
+    native: null, // 平台自己的 iframe
+    nativeSrc: '',
+    warming: null,
+    warmQ: [],
+    ro: null,
+  };
+  const frameInfo = new WeakMap(); // 平台自己的 iframe → { ready, touched }
+  const FRAMES_KEY = 'yts-frames';
+  const KEEP_MAX = 6;
+  const STALE = 90000; // 留着的 iframe 超过这么久，亮出来的同时在后面换一份新的
+  const COVER_CAP = 8000;
+  // 空闲时先备好的板块。地址以平台实际用的为准（learnFrame 会记下来），对不上就不用
+  const WARM = {
+    '#/task': { src: '/umiTask#/task', inset: [0, 0, 0, 0] },
+    '#/student/course': { src: '/classroom/student/course', inset: [0, 0, 0, 0] },
+    '#/calendar': { src: '/newSchoolCalendar/#/index', inset: [0, 0, 0, 0] },
+    '#/mistakesCollection': { src: '/exam#/mistakesCollection/true', inset: [8, 2, 8, 1] },
+  };
+  let frameMap = null;
 
   function contentEl() {
-    return doc.querySelector('[class*="PcParentStudentLayout_content-"]');
+    return doc.querySelector('[class*="PcParentStudentLayout_content-"]:not(.yts-ghost)');
   }
 
-  function progressEl() {
-    const main = doc.querySelector('[class*="PcParentStudentLayout_main-"]');
-    if (!main) return null;
-    let el = main.querySelector(':scope > .yts-progress');
-    if (!el) {
-      el = doc.createElement('div');
-      el.className = 'yts-progress';
-      el.setAttribute('aria-hidden', 'true');
-      main.appendChild(el);
+  function pageKey() {
+    return (location.hash || '#/').split('?')[0];
+  }
+
+  function absUrl(u) {
+    try { return new URL(u, location.href).href; } catch (e) { return ''; }
+  }
+
+  function frames() {
+    if (frameMap) return frameMap;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(FRAMES_KEY) || 'null'); } catch (e) { saved = null; }
+    frameMap = Object.assign({}, WARM);
+    // 只认本站的路径，存坏了的不要
+    Object.keys(WARM).forEach((k) => {
+      const v = saved && saved[k];
+      if (v && typeof v.src === 'string' && /^\/[^/]/.test(v.src) && Array.isArray(v.inset) && v.inset.length === 4) frameMap[k] = v;
+    });
+    return frameMap;
+  }
+
+  function learnFrame(key, src, el) {
+    const main = contentEl();
+    if (!main || !key) return;
+    const m = main.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const inset = [r.left - m.left, r.top - m.top, m.right - r.right, m.bottom - r.bottom].map((n) => Math.max(0, Math.round(n)));
+    const u = new URL(src);
+    const val = { src: u.origin === location.origin ? u.pathname + u.search + u.hash : src, inset: inset };
+    const old = frames()[key];
+    if (old && old.src === val.src && old.inset.join() === inset.join()) return;
+    frameMap[key] = val;
+    if (!WARM[key]) return;
+    const save = {};
+    Object.keys(WARM).forEach((k) => { save[k] = frameMap[k]; });
+    try { localStorage.setItem(FRAMES_KEY, JSON.stringify(save)); } catch (e) { /* 隐私模式下忽略 */ }
+  }
+
+  /* 舞台：盖在内容区正上方，跟着它的位置走 */
+  function stageEl() {
+    if (flow.stage && flow.stage.isConnected) return flow.stage;
+    const s = doc.createElement('div');
+    s.className = 'yts-stage';
+    doc.body.appendChild(s);
+    flow.stage = s;
+    stageSync();
+    return s;
+  }
+
+  function stageSync() {
+    const main = contentEl();
+    if (!flow.stage || !main) return;
+    const r = main.getBoundingClientRect();
+    const sig = [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join();
+    if (flow.stage.dataset.sig !== sig) {
+      flow.stage.dataset.sig = sig;
+      const st = flow.stage.style;
+      // 舞台上下挪了：正在退场的那份留在原处，不跟着跳
+      const dy = (parseFloat(st.top) || r.top) - r.top;
+      if (dy) {
+        flow.stage.querySelectorAll(':scope > [data-yts-out]').forEach((n) => {
+          n.style.translate = '0 ' + ((parseFloat((n.style.translate || '0 0').split(' ')[1]) || 0) + dy) + 'px';
+        });
+      }
+      st.left = r.left + 'px';
+      st.top = r.top + 'px';
+      st.width = r.width + 'px';
+      st.height = r.height + 'px';
     }
-    return el;
+    if (flow.ro && flow.ro.target !== main) { flow.ro.disconnect(); flow.ro = null; }
+    if (!flow.ro && typeof ResizeObserver === 'function') {
+      flow.ro = new ResizeObserver(() => requestAnimationFrame(stageSync));
+      flow.ro.target = main;
+      flow.ro.observe(main);
+    }
+  }
+
+  // 二级栏出现 / 收起时内容区在动，这段时间逐帧跟
+  function stageFollow(ms) {
+    const until = performance.now() + ms;
+    const step = () => {
+      stageSync();
+      if (performance.now() < until) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
+  // 进场 / 离场。方向跟着侧栏走：往下切，新内容从下面上来；往上切，从上面下来
+  /* 祖先一带 transform，里面 position: fixed 的东西就改成相对它定位，动画开始和结束时各跳一次。
+   * 里面有这种东西的，只淡入淡出，不挪位置 */
+  function hasFixed(el) {
+    if (el.tagName === 'IFRAME' || el.classList.contains('yts-ghost')) return false;
+    const list = el.getElementsByTagName('*');
+    for (let i = 0; i < list.length && i < 3000; i++) {
+      if (getComputedStyle(list[i]).position === 'fixed') return true;
+    }
+    return false;
+  }
+
+  function playIn(el) {
+    const lv = motionLevel();
+    if (lv === 'off' || !el.animate) return;
+    const y = lv === 'lite' || hasFixed(el) ? 0 : page.dir * 14;
+    el.animate(
+      [{ opacity: 0, transform: 'translateY(' + y + 'px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 320, delay: 40, easing: EASE_OUT, fill: 'backwards' }
+    );
+  }
+
+  function playOut(el, done, soft) {
+    const lv = motionLevel();
+    if (lv === 'off' || !el.animate) { done(); return; }
+    const y = lv === 'lite' || soft ? 0 : page.dir * -8;
+    const a = el.animate(
+      [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(' + y + 'px)' }],
+      { duration: soft ? 200 : 130, easing: soft ? 'ease' : 'ease-in', fill: 'forwards' }
+    );
+    el.dataset.ytsOut = '1';
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      delete el.dataset.ytsOut;
+      el.style.translate = '';
+      done();
+      a.cancel();
+    };
+    a.onfinish = end;
+    setTimeout(end, soft ? 260 : 190); // 标签页切到后台时 onfinish 会迟到
+  }
+
+  /* 画面：把内容区整个复制一份（canvas 的像素要另外拷） */
+  function takeSnap() {
+    const main = contentEl();
+    if (!main || !main.firstElementChild || root.classList.contains('yts-page-pending')) return null;
+    if (main.querySelector('iframe')) return null; // 里面的内容复制不出来
+    if (main.getElementsByTagName('*').length > 9000) return null;
+    const g = main.cloneNode(true);
+    const a = main.querySelectorAll('canvas');
+    const b = g.querySelectorAll('canvas');
+    for (let i = 0; i < a.length; i++) {
+      try { b[i].getContext('2d').drawImage(a[i], 0, 0); } catch (e) { /* 空画布 */ }
+    }
+    g.querySelectorAll('video, audio').forEach((n) => n.remove());
+    g.classList.add('yts-ghost');
+    g.setAttribute('aria-hidden', 'true');
+    g.inert = true;
+    // 滚动位置不会跟着复制，插进文档之后再还原
+    const from = main.getElementsByTagName('*');
+    const to = g.getElementsByTagName('*');
+    g.__ytsScroll = [];
+    if (main.scrollTop) g.__ytsScroll.push([g, main.scrollTop]);
+    if (from.length === to.length) {
+      for (let i = 0; i < from.length; i++) {
+        if (from[i].scrollTop) g.__ytsScroll.push([to[i], from[i].scrollTop]);
+        if (getComputedStyle(from[i]).position === 'fixed') pinFixed(main, from[i], to[i]);
+      }
+    }
+    return g;
+  }
+
+  // 目标页整页是 position: fixed。画面要带着动画挪动，里面的得改成跟着画面走
+  function pinFixed(main, el, copy) {
+    let cb = el.parentElement;
+    while (cb && cb !== main) {
+      const c = getComputedStyle(cb);
+      if (c.position !== 'static' || c.transform !== 'none') break;
+      cb = cb.parentElement;
+    }
+    if (!cb) return;
+    const r = el.getBoundingClientRect();
+    const b = cb.getBoundingClientRect();
+    const set = (k, v) => copy.style.setProperty(k, v, 'important');
+    set('position', 'absolute');
+    set('left', r.left - b.left - cb.clientLeft + cb.scrollLeft + 'px');
+    set('top', r.top - b.top - cb.clientTop + cb.scrollTop + 'px');
+    set('right', 'auto');
+    set('bottom', 'auto');
+    set('width', r.width + 'px');
+    set('height', r.height + 'px');
+    set('margin', '0');
+    set('box-sizing', 'border-box');
+  }
+
+  function placeSnap(g, keepScroll) {
+    stageEl().appendChild(g);
+    (g.__ytsScroll || []).forEach((p) => { p[0].scrollTop = keepScroll ? p[1] : 0; });
+  }
+
+  function saveSnap(key, g) {
+    flow.snaps.delete(key);
+    flow.snaps.set(key, g);
+    if (flow.snaps.size > 8) flow.snaps.delete(flow.snaps.keys().next().value);
+  }
+
+  function skeletonEl() {
+    const s = doc.createElement('div');
+    s.className = 'yts-skel';
+    s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = '<i class="h"></i><i class="r"></i><i class="r"></i><i class="r"></i><i class="r"></i><i class="r"></i>';
+    return s;
+  }
+
+  function setCover(el) {
+    dropCover(true);
+    flow.cover = el;
+  }
+
+  function dropCover(now) {
+    const c = flow.cover;
+    flow.cover = null;
+    if (!c) return;
+    if (now) c.remove();
+    else playOut(c, () => c.remove(), true);
+  }
+
+  /* 舞台里的 iframe */
+  function infoOf(el) {
+    let i = frameInfo.get(el);
+    if (!i) { i = { ready: false, touched: false }; frameInfo.set(el, i); }
+    return i;
+  }
+
+  function keepAdd(el, src, ready, touched, inset) {
+    const rec = { el: el, src: src, ready: ready, touched: touched, at: Date.now() };
+    el.classList.add('yts-kf');
+    const i = inset || [0, 0, 0, 0];
+    el.style.cssText = 'left:' + i[0] + 'px;top:' + i[1] + 'px;width:calc(100% - ' + (i[0] + i[2]) + 'px);height:calc(100% - ' + (i[1] + i[3]) + 'px)';
+    flow.frames.push(rec);
+    while (flow.frames.length > KEEP_MAX) {
+      const old = flow.frames.find((f) => f !== flow.active && f !== rec);
+      if (!old) break;
+      keepDrop(old);
+    }
+    return rec;
+  }
+
+  function keepDrop(rec) {
+    flow.frames = flow.frames.filter((f) => f !== rec);
+    if (flow.active === rec) flow.active = null;
+    if (flow.warming === rec) flow.warming = null;
+    rec.el.remove();
+  }
+
+  function keepNew(src, inset) {
+    const el = doc.createElement('iframe');
+    el.setAttribute('allow', 'camera; microphone; fullscreen; clipboard-read; clipboard-write; autoplay');
+    el.setAttribute('allowfullscreen', '');
+    el.src = src;
+    const rec = keepAdd(el, absUrl(src), false, false, inset);
+    stageEl().appendChild(el);
+    return rec;
+  }
+
+  function keepFind(src) {
+    return flow.frames.find((f) => f.src === src && f.ready) || flow.frames.find((f) => f.src === src) || null;
+  }
+
+  function keepShow(rec) {
+    flow.active = rec;
+    rec.el.classList.add('is-on');
+  }
+
+  function keepHide(rec) {
+    rec.el.classList.remove('is-on');
+    if (flow.active === rec) flow.active = null;
+  }
+
+  // 用过的（换过页签、翻过页）下次进来应该是干净的，和平台一样：丢掉，空闲时重新备一份
+  function keepRecycle(rec) {
+    if (!rec.touched) return;
+    const src = rec.src;
+    keepDrop(rec);
+    const key = Object.keys(frames()).find((k) => WARM[k] && absUrl(frames()[k].src) === src);
+    if (key) warmLater([key], 1500);
+  }
+
+  // 亮出来的这份有点旧：后面悄悄加载一份新的，好了原位换上。用户已经动手了就不换
+  // must：刚写过东西，正在换的那份可能还是旧的，丢掉重来
+  function keepRefresh(rec, force, must) {
+    if (!must && Date.now() - (rec.again || 0) < 8000) return; // 已经在换了
+    if (rec.next && !rec.next.ready) keepDrop(rec.next);
+    rec.again = Date.now();
+    const fresh = keepNew(rec.src, null);
+    rec.next = fresh;
+    fresh.el.style.cssText = rec.el.style.cssText;
+    fresh.onready = () => {
+      rec.again = 0;
+      if (flow.active !== rec || (rec.touched && !force)) { keepDrop(fresh); return; }
+      keepHide(rec);
+      keepShow(fresh);
+      rec.el.classList.add('is-out');
+      playOut(rec.el, () => keepDrop(rec), true);
+    };
+  }
+
+  function warmLater(keys, wait) {
+    keys.forEach((k) => { if (flow.warmQ.indexOf(k) < 0) flow.warmQ.push(k); });
+    setTimeout(warmNext, wait);
+  }
+
+  function warmNext() {
+    if (!isTop || !state.enabled || flow.warming || !flow.warmQ.length) return;
+    if (doc.hidden || page.on || dv.el) { setTimeout(warmNext, 1500); return; }
+    const c = navigator.connection;
+    if (c && c.saveData) { flow.warmQ = []; return; }
+    const key = flow.warmQ.shift();
+    const conf = frames()[key];
+    if (!conf || key === page.key || keepFind(absUrl(conf.src))) { warmNext(); return; }
+    const go = () => {
+      if (!state.enabled || flow.warming) return;
+      const rec = keepNew(conf.src, conf.inset);
+      flow.warming = rec;
+      const next = () => {
+        if (flow.warming !== rec) return;
+        flow.warming = null;
+        setTimeout(warmNext, 300);
+      };
+      rec.onready = next;
+      setTimeout(next, 12000);
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 2500 });
+    else setTimeout(go, 200);
+  }
+
+  /* 平台自己的 iframe 出现（或换了地址）：舞台上有现成的就把它置空，没有就等它 */
+  function scanNative() {
+    if (!isTop || !state.enabled) return;
+    const main = contentEl();
+    const n = main ? main.querySelector('iframe') : null;
+    if (!n) { flow.native = null; flow.nativeSrc = ''; return; }
+    const raw = n.getAttribute('src') || '';
+    if (!raw || raw === 'about:blank') return;
+    const src = absUrl(raw);
+    if (n === flow.native && src === flow.nativeSrc) return;
+    flow.native = n;
+    flow.nativeSrc = src;
+    if (!n.__ytsWatch) {
+      n.__ytsWatch = true;
+      // 「我的日程 / 校历」是同一个 iframe 换地址
+      new MutationObserver(scanNative).observe(n, { attributes: true, attributeFilter: ['src'] });
+    }
+    if (page.first) { infoOf(n).ready = false; return; }
+    const rec = keepFind(src);
+    if (rec) {
+      n.dataset.ytsIdle = src;
+      n.src = 'about:blank';
+      if (flow.active !== rec) {
+        if (flow.active) keepHide(flow.active);
+        enterFrame(rec);
+      }
+      return;
+    }
+    delete n.dataset.ytsIdle;
+    infoOf(n).ready = false;
+    if (flow.active) { keepHide(flow.active); setCoverSkel(0); pageWait(); }
+  }
+
+  function setCoverSkel(delay) {
+    const s = skeletonEl();
+    setCover(s);
+    stageEl().appendChild(s);
+    if (motionLevel() !== 'off') {
+      s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: delay, fill: 'backwards', easing: 'ease' });
+    }
+  }
+
+  function pageWait() {
+    page.on = true;
+    page.t0 = Date.now();
+    page.lastMut = page.t0;
+    root.classList.add('yts-page-pending');
+    if (!page.timer) page.timer = setInterval(pageCheck, 40);
+  }
+
+  function enterFrame(rec) {
+    dropCover(true);
+    keepShow(rec);
+    playIn(rec.el);
+    pageDone();
+    if (Date.now() - rec.at > STALE) keepRefresh(rec, false);
+  }
+
+  // 点了侧栏 / 二级栏：抢在平台卸载旧内容之前（捕获阶段）把它留下来
+  function navGrab(e) {
+    if (!isTop || !state.enabled || !doc.body) return;
+    const b = e.target && e.target.closest ? e.target.closest('button, a') : null;
+    if (!b || !b.closest('[class*="PcParentStudentLayout_"]') || b.closest('[class*="PcParentStudentLayout_content-"]')) return;
+    if (navAgain(b)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (motionLevel() === 'off') return;
+    const y = b.getBoundingClientRect().top;
+    const act = doc.querySelector('.yts-nav-slider.is-in');
+    const side = !b.closest('[class*="secondaryBar-"]');
+    bar2Hold();
+    page.dir = side && act ? (y >= act.getBoundingClientRect().top - 4 ? 1 : -1) : 1;
+    if (flow.active || (flow.out && Date.now() - flow.outAt < 300)) return;
+    const main = contentEl();
+    const n = main && main.querySelector('iframe');
+    if (n) {
+      const src = absUrl(n.getAttribute('src') || '');
+      // moveBefore 能把 iframe 原样搬走而不重载（Chrome 133 起）；没有就只能让平台卸掉
+      if (!infoOf(n).ready || !n.offsetWidth || typeof doc.body.moveBefore !== 'function') return;
+      learnFrame(page.key, src, n);
+      const conf = frames()[page.key];
+      try {
+        stageEl().moveBefore(n, null);
+      } catch (err) { return; }
+      const rec = keepAdd(n, src, true, infoOf(n).touched, conf ? conf.inset : null);
+      rec.at = infoOf(n).at || rec.at;
+      flow.native = null;
+      flow.nativeSrc = '';
+      keepShow(rec);
+      return;
+    }
+    const g = takeSnap();
+    if (!g) return;
+    learnSize(page.key, g);
+    placeSnap(g, true);
+    flow.out = g;
+    flow.outAt = Date.now();
+    setTimeout(() => {
+      // 点的是当前板块，什么都没换：撤掉
+      if (flow.out === g) { flow.out = null; g.remove(); }
+    }, 500);
+  }
+
+  // 平台先换好内容，hashchange 事件要晚几帧才到。等它的话，新板块会先按旧板块的样式画几帧再跳。
+  // 所以内容一动就看一眼地址，赶在画出来之前把板块换过去
+  function navSync() {
+    if (!state.enabled || pageKey() === page.key) return;
+    syncRoute();
+    pageStart(false);
+  }
+
+  /* 再点一次当前板块的图标：平台自己的做法是 location.reload()，整个网站从头加载。
+   * 改成只把这个板块悄悄换一份新的；不是 iframe 的板块没法单独重载，回到顶部就好。 */
+  function navAgain(b) {
+    if (!b.matches('[class*="navButtonActive-"], [class*="secondaryMenuItemActive-"]')) return false;
+    if (page.on) return true;
+    const rec = flow.active;
+    if (rec) { keepRefresh(rec, true); return true; }
+    const n = flow.native;
+    if (n && n.isConnected && n.offsetWidth) {
+      if (flow.frames.some((f) => Date.now() - (f.again || 0) < 8000)) return true;
+      const src = absUrl(n.getAttribute('src') || '');
+      const key = page.key;
+      const a = contentEl().getBoundingClientRect();
+      const c = n.getBoundingClientRect();
+      const fresh = keepNew(src, [c.left - a.left, c.top - a.top, a.right - c.right, a.bottom - c.bottom].map((v) => Math.round(v)));
+      fresh.again = Date.now();
+      fresh.onready = () => {
+        fresh.again = 0;
+        if (page.key !== key || flow.active || flow.native !== n) { keepDrop(fresh); return; }
+        keepShow(fresh);
+        if (motionLevel() !== 'off') fresh.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease' });
+        setTimeout(() => {
+          if (flow.active !== fresh || !n.isConnected) return;
+          n.dataset.ytsIdle = src;
+          n.src = 'about:blank';
+        }, 220);
+      };
+      return true;
+    }
+    const main = contentEl();
+    const smooth = motionLevel() === 'full' ? 'smooth' : 'auto';
+    if (main) [main].concat(Array.from(main.querySelectorAll('*')).filter((x) => x.scrollTop > 0)).forEach((x) => x.scrollTo({ top: 0, behavior: smooth }));
+    return true;
   }
 
   function pageStart(first) {
-    if (!isTop || !state.enabled || !root) return;
-    const main = contentEl();
-    if (!main) return;
-    const old = main.firstElementChild;
-    const now = Date.now();
-    page.on = true;
-    page.t0 = now;
-    page.lastMut = now;
-    if (old && !first && motionLevel() !== 'off') old.classList.add('yts-page-leave');
-    root.classList.add('yts-page-pending');
-    const p = progressEl();
-    if (p) { p.classList.remove('is-done'); p.classList.add('is-on'); }
-    if (!page.timer) page.timer = setInterval(pageCheck, 40);
+    if (!isTop || !state.enabled || !root || !doc.body) return;
+    const key = pageKey();
+    if (!first && key === page.key) return; // 只是地址里的参数变了
+    if (dv.el) dvClose(true);
+    const prev = page.key;
+    page.key = key;
+    // 去的板块有二级栏、但平台还没装上：高度先留出来，等它装上时内容不用往下挪
+    if (!bar2.ghost && !bar2El() && BAR_ROUTES.indexOf(routeOf()) >= 0) {
+      root.style.setProperty('--yts-bar-h', '51px');
+      root.classList.add('yts-bar-hold');
+      clearTimeout(bar2.timer);
+      bar2.timer = setTimeout(() => bar2Free(false), 2500);
+    }
+    // 去的板块没有二级栏：不用占着
+    if (BAR_ROUTES.indexOf(routeOf()) < 0 && /^#\/(task|calendar|schoolcalendar|student\/course|studentTargetDetail|archives|treasureChest)/.test(location.hash)) bar2Free(false);
+    page.first = !!first;
+    if (!contentEl()) return;
+    stageEl();
+    stageFollow(700);
+    if (first) {
+      pageWait();
+      warmLater(Object.keys(WARM), 2500);
+      return;
+    }
+
+    // 旧的离场
+    const was = flow.active;
+    if (was) {
+      flow.active = null;
+      was.el.classList.add('is-out');
+      was.el.classList.remove('is-on');
+      playOut(was.el, () => { was.el.classList.remove('is-out'); if (flow.active !== was) keepRecycle(was); });
+    }
+    // 还没等到真内容就又切走了：这份画面下次还能用
+    const held = flow.cover;
+    dropCover(true);
+    if (held && held.classList.contains('yts-ghost')) saveSnap(prev, held);
+    const out = flow.out;
+    flow.out = null;
+    if (out) playOut(out, () => { out.remove(); saveSnap(prev, out); });
+
+    // 新的进场
+    const conf = frames()[key];
+    const rec = conf ? keepFind(absUrl(conf.src)) : null;
+    if (rec && rec.ready) {
+      enterFrame(rec);
+      scanNative();
+      return;
+    }
+    const snap = conf ? null : flow.snaps.get(key);
+    if (snap) {
+      flow.snaps.delete(key);
+      setCover(snap);
+      placeSnap(snap, false);
+      playIn(snap);
+    } else {
+      setCoverSkel(140);
+    }
+    pageWait();
+    scanNative();
   }
+
+  const SIZE_KEY = 'yts-sizes';
+  let sizeMap = null;
+
+  function sizes() {
+    if (!sizeMap) {
+      try { sizeMap = JSON.parse(localStorage.getItem(SIZE_KEY)) || {}; } catch (e) { sizeMap = {}; }
+    }
+    return sizeMap;
+  }
+
+  // 只记每个板块大概有多少字，不记内容
+  function learnSize(key, el) {
+    const n = textSize(el);
+    if (!key || Math.abs((sizes()[key] || 0) - n) < 20) return;
+    sizes()[key] = n;
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify(sizeMap)); } catch (e) { /* 隐私模式下忽略 */ }
+  }
+
+  const textSize = (el) => (el.textContent || '').replace(/\s+/g, '').length + el.getElementsByTagName('img').length * 20;
 
   function pageCheck() {
     if (!page.on) {
       if (page.timer) { clearInterval(page.timer); page.timer = 0; }
       return;
     }
+    scanNative();
+    if (!page.on) return;
     const main = contentEl();
     const now = Date.now();
     const waited = now - page.t0;
     const child = main ? main.firstElementChild : null;
+    // 盖着旧画面时换得勤没关系；第一次进的多等一拍，有的页面空一下才开始转圈
+    const snap = flow.cover && flow.cover.classList.contains('yts-ghost') ? flow.cover : null;
+    const quiet = now - page.lastMut > (snap ? 110 : 220);
     let ready = false;
     if (!child) {
-      if (waited > 4000) ready = true; // 什么都没有：不等了
+      ready = waited > 4000; // 什么都没有：不等了
+    } else if (flow.native && flow.native.isConnected && flow.native.offsetWidth) {
+      ready = infoOf(flow.native).ready;
     } else {
-      // 只看外壳自己的子节点：iframe 里的骨架屏照常显示（还带微光），
-      // 不为了等它把整块内容藏成一片空白
-      if (waited > 170 && now - page.lastMut > 120 && !hasLoading(child)) ready = true;
-      if (waited > 2800) ready = true; // 硬上限：再慢也先把页面交出来
+      ready = waited > 170 && quiet && !net.busy && !hasLoading(main);
+      // 有轮询之类一直不停的请求：内容在、加载态没了，就不等它
+      if (!ready && waited > 1500 && now - page.lastMut > 500 && !hasLoading(main)) ready = true;
     }
+    // 真内容比旧画面少一大截：还有东西没到，先别掀开，不然会先缺一块再补上
+    // 第一次进没有旧画面，就和上次离开时的内容量比
+    if (ready && !flow.native && child && waited < 2500 && textSize(main) < (snap ? textSize(snap) : sizes()[page.key] || 0) * 0.8) ready = false;
+    if (waited > (page.first ? 2800 : COVER_CAP)) ready = true; // 硬上限：再慢也把页面交出来
     if (ready) pageReveal(child);
   }
 
   function pageReveal(child) {
     if (!page.on) return;
+    if (flow.native && flow.native.offsetWidth) learnFrame(page.key, flow.nativeSrc, flow.native);
+    const c = flow.cover;
+    const fromSnap = !!(c && c.classList.contains('yts-ghost'));
+    pageDone();
+    // 盖着的是同一页的旧画面：原位换上，不再升一遍
+    if (child && !fromSnap) playIn(child);
+    // 里面自己的入场动画（数字增长、条目依次出现）已经在旧画面里有结果了，直接到终点
+    if (child && fromSnap && child.getAnimations) {
+      child.getAnimations({ subtree: true }).forEach((a) => {
+        try { if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish(); } catch (e) { /* 忽略 */ }
+      });
+    }
+    dropCover(false);
+  }
+
+  function pageDone() {
     page.on = false;
+    page.first = false;
     if (page.timer) { clearInterval(page.timer); page.timer = 0; }
     if (root) root.classList.remove('yts-page-pending');
-    if (child) {
-      child.classList.remove('yts-page-leave');
-      if (motionLevel() !== 'off') {
-        child.classList.add('yts-page-enter');
-        setTimeout(() => child.classList.remove('yts-page-enter'), 560);
-      }
-    }
-    const p = progressEl();
-    if (p) { p.classList.remove('is-on'); p.classList.add('is-done'); }
   }
 
   function pageCancel() {
-    if (page.timer) { clearInterval(page.timer); page.timer = 0; }
-    page.on = false;
-    if (root) root.classList.remove('yts-page-pending');
-    const p = doc.querySelector('.yts-progress');
-    if (p) p.classList.remove('is-on', 'is-done');
+    pageDone();
+    if (!state.enabled) swapStop();
+    if (!isTop) return;
+    if (!state.enabled) bar2Free(true);
+    dvClose(true);
+    // 关掉插件：平台的 iframe 还给它，舞台整个拆掉
+    const main = contentEl();
+    if (main) {
+      main.querySelectorAll('iframe[data-yts-idle]').forEach((n) => {
+        n.src = n.dataset.ytsIdle;
+        delete n.dataset.ytsIdle;
+      });
+    }
+    if (flow.ro) { flow.ro.disconnect(); flow.ro = null; }
+    if (flow.stage) { flow.stage.remove(); flow.stage = null; }
+    flow.frames = [];
+    flow.active = null;
+    flow.out = null;
+    flow.cover = null;
+    flow.native = null;
+    flow.nativeSrc = '';
+    flow.warming = null;
+    flow.warmQ = [];
+    flow.snaps.clear();
+    page.boot = false;
+    page.key = '';
+  }
+
+  /* 子 frame 报到：内容就绪了 / 用户动过了 */
+  const net = { busy: false };
+
+  function frameTell(name, extra) {
+    try { window.top.postMessage(Object.assign({ name: name }, extra || {}), '*'); } catch (e) { /* 忽略 */ }
+  }
+
+  function frameWatch() {
+    if (isTop) return;
+    const t0 = Date.now();
+    const timerId = setInterval(() => {
+      if (!doc.body || doc.readyState === 'loading') return;
+      const now = Date.now();
+      const still = now - page.lastMut;
+      const has = (doc.body.innerText || '').trim().length > 12 || !!doc.querySelector('canvas');
+      const calm = has && !hasLoading(doc.body);
+      if ((calm && still > 160 && !net.busy) || (calm && still > 1200) || now - t0 > 12000) {
+        clearInterval(timerId);
+        frameTell('yts-frame-ready');
+      }
+    }, 60);
+    const touch = () => {
+      ['pointerdown', 'keydown', 'wheel'].forEach((t) => window.removeEventListener(t, touch, true));
+      frameTell('yts-frame-touch');
+    };
+    ['pointerdown', 'keydown', 'wheel'].forEach((t) => window.addEventListener(t, touch, { capture: true, passive: true }));
+  }
+
+  window.addEventListener('message', (e) => {
+    const d = e && e.data;
+    if (!isTop || !d || typeof d !== 'object' || (d.name !== 'yts-frame-ready' && d.name !== 'yts-frame-touch')) return;
+    if (dv.frame && e.source === dv.frame.contentWindow) {
+      if (d.name === 'yts-frame-ready') dvReady();
+      return;
+    }
+    const rec = flow.frames.find((f) => f.el.contentWindow === e.source);
+    if (rec) {
+      if (d.name === 'yts-frame-touch') { rec.touched = true; return; }
+      if (rec.ready) return;
+      rec.ready = true;
+      rec.at = Date.now();
+      if (rec.onready) rec.onready();
+      return;
+    }
+    const n = flow.native;
+    if (n && n.contentWindow === e.source) {
+      if (d.name === 'yts-frame-touch') infoOf(n).touched = true;
+      else { infoOf(n).ready = true; infoOf(n).at = Date.now(); }
+    }
+  });
+
+  /* ---------- 任务详情：在当前页展开，不另开标签页 ---------- */
+  // 平台点任务是新开一个标签页，从头加载。bridge.js 拦下那次打开，把地址和列表里已有的信息
+  // （标题、截止时间、说明）交过来：先用这些信息把页面铺出来，从点的那一行展开；真正的详情页
+  // 在后面加载，就绪后原位换上。按住 Ctrl / ⌘ / Shift 或中键点，照旧新开标签页。
+  const dv = { el: null, frame: null, pre: null, rect: null, title: '', status: null, ready: false, closing: false };
+  const DV_NAME = 'yts-detail';
+  const DV_PATH = /^\/classroom\/student\/tasks\/\d+\/?$/;
+
+  function inDetailLayer() {
+    return !isTop && window.name === DV_NAME;
+  }
+
+  function plainText(html) {
+    // DOMParser 出来的文档不会执行脚本，也不会加载图片；只取文字
+    const d = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    d.querySelectorAll('script, style').forEach((n) => n.remove());
+    d.querySelectorAll('br').forEach((n) => n.replaceWith('\n'));
+    d.querySelectorAll('p, div, li, h1, h2, h3, h4, tr').forEach((n) => n.append('\n'));
+    return (d.body ? d.body.textContent : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1600);
+  }
+
+  function dvPreview(p) {
+    const el = doc.createElement('div');
+    el.className = 'yts-dv-pre';
+    el.innerHTML = '<header><button type="button" aria-label="返回"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button><b></b></header><div class="yts-dv-cols"><section><div class="m"></div><h2></h2><div class="t"></div></section><section><div class="m"></div><i class="r"></i><i class="r"></i><i class="r"></i></section></div>';
+    const title = String(p.title || '').slice(0, 200);
+    el.querySelector('b').textContent = title;
+    el.querySelector('header button').addEventListener('click', dvBack);
+    el.querySelector('h2').textContent = title;
+    const meta = el.querySelector('.m');
+    const ts = Number(p.deadline);
+    if (Number.isFinite(ts) && ts > 0) {
+      const q = tzParts(ts);
+      const s = doc.createElement('span');
+      s.textContent = '截止时间：' + q.y + '-' + pad(q.mo) + '-' + pad(q.d) + ' ' + pad(q.hh) + ':' + pad(q.mm);
+      meta.appendChild(s);
+    }
+    const text = plainText(p.html);
+    const t = el.querySelector('.t');
+    if (text) t.textContent = text;
+    else t.innerHTML = '<i class="r"></i><i class="r"></i><i class="r"></i>';
+    return el;
+  }
+
+  function dvClip(r) {
+    if (!r) return 'inset(24px 24px 24px 24px round 16px)';
+    return 'inset(' + [r.y, innerWidth - r.x - r.w, innerHeight - r.y - r.h, r.x].map((n) => Math.max(0, Math.round(n)) + 'px').join(' ') + ' round 12px)';
+  }
+
+  function dvOpen(p, from) {
+    if (!isTop || !state.enabled || dv.el || !doc.body) return;
+    let u = null;
+    try { u = new URL(String(p.url || ''), location.href); } catch (e) { return; }
+    if (u.origin !== location.origin || !DV_PATH.test(u.pathname)) return;
+    // 卡片位置是在列表 iframe 里量的，加上 iframe 自己的位置
+    let rect = null;
+    if (p.rect && from) {
+      const f = from.getBoundingClientRect();
+      const n = ['x', 'y', 'w', 'h'].map((k) => Number(p.rect[k]));
+      if (n.every(Number.isFinite)) rect = { x: f.left + n[0], y: f.top + n[1], w: n[2], h: n[3] };
+    }
+    const el = doc.createElement('div');
+    el.className = 'yts-dv';
+    const frame = doc.createElement('iframe');
+    frame.name = DV_NAME;
+    frame.title = String(p.title || '任务详情');
+    frame.setAttribute('allow', 'camera; microphone; display-capture; fullscreen; clipboard-read; clipboard-write; autoplay');
+    frame.setAttribute('allowfullscreen', '');
+    frame.src = u.href;
+    const pre = dvPreview(p);
+    el.append(frame, pre);
+    doc.body.appendChild(el);
+    dv.el = el;
+    dv.frame = frame;
+    dv.pre = pre;
+    dv.rect = rect;
+    dv.from = from || null;
+    dv.ready = false;
+    dv.closing = false;
+    dv.wrote = false;
+    dv.title = doc.title;
+    if (p.title) doc.title = String(p.title);
+    try { history.pushState({ ytsDv: 1 }, ''); dv.pushed = true; } catch (e) { dv.pushed = false; }
+    const lv = motionLevel();
+    if (lv === 'full') {
+      el.animate(
+        [{ clipPath: dvClip(rect), opacity: 0.4 }, { opacity: 1, offset: 0.25 }, { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }],
+        { duration: 420, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+      );
+      pre.querySelector('.yts-dv-cols').animate(
+        [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 380, delay: 60, easing: EASE_OUT, fill: 'backwards' }
+      );
+    } else if (lv === 'lite') {
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease' });
+    }
+    setTimeout(() => { if (dv.frame === frame) dvReady(); }, COVER_CAP);
+  }
+
+  function dvReady() {
+    if (!dv.el || dv.ready) return;
+    dv.ready = true;
+    const pre = dv.pre;
+    dv.pre = null;
+    if (pre) playOut(pre, () => pre.remove(), true);
+    try { dv.frame.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+  }
+
+  function dvClose(now) {
+    const el = dv.el;
+    if (!el || dv.closing) return;
+    dv.closing = true;
+    doc.title = dv.title;
+    const from = dv.from;
+    const wrote = dv.wrote;
+    const finish = () => {
+      el.remove();
+      if (dv.el === el) { dv.el = null; dv.frame = null; dv.pre = null; }
+      // 在详情里交过、改过东西：列表悄悄换一份新的
+      if (!wrote || now) return;
+      const rec = flow.active; // 开着详情时后面那份列表可能已经换过，认现在亮着的
+      if (rec) keepRefresh(rec, true, true);
+      else if (from && from === flow.native) { try { from.contentWindow.location.reload(); } catch (e) { /* 忽略 */ } }
+    };
+    const lv = motionLevel();
+    if (now || lv === 'off' || !el.animate) { finish(); return; }
+    const a = lv === 'full'
+      ? el.animate(
+        [{ clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }, { opacity: 1, offset: 0.55 }, { clipPath: dvClip(dv.rect), opacity: 0 }],
+        { duration: 300, easing: 'cubic-bezier(0.3, 0.7, 0.1, 1)', fill: 'forwards' }
+      )
+      : el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease', fill: 'forwards' });
+    let ended = false;
+    const end = () => { if (!ended) { ended = true; finish(); } };
+    a.onfinish = end;
+    setTimeout(end, 380);
+  }
+
+  // 返回按钮、Esc、浏览器后退都走同一条路：退一格历史，由 popstate 收起
+  function dvBack() {
+    if (!dv.el) return;
+    if (dv.pushed && history.state && history.state.ytsDv) history.back();
+    else dvClose(false);
+  }
+
+  if (isTop) {
+    window.addEventListener('popstate', () => { if (dv.el) dvClose(false); });
+    window.addEventListener('message', (e) => {
+      const d = e && e.data;
+      if (!d || typeof d !== 'object' || e.origin !== location.origin) return;
+      if (d.yts === BRIDGE_TAG && d.name === 'detail-open') {
+        const from = Array.from(doc.querySelectorAll('iframe')).find((f) => f.contentWindow === e.source) || null;
+        dvOpen(d.payload || {}, from);
+        return;
+      }
+      if (!dv.frame || e.source !== dv.frame.contentWindow) return;
+      if (d.name === 'yts-dv-back') dvBack();
+      else if (d.name === 'yts-dv-wrote') dv.wrote = true;
+    });
+    // 列表页没点进详情层、焦点还在外壳上时，Esc 也能收
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dv.el) dvBack(); });
+  } else if (window.name === DV_NAME) {
+    if (!DV_PATH.test(location.pathname)) {
+      // 平台交完作业会跳回列表：别在这一层里再开一个外壳，直接收起
+      frameTell('yts-dv-back');
+    } else {
+      doc.addEventListener('click', (e) => {
+        const b = e.target && e.target.closest ? e.target.closest('.student-task-header > button') : null;
+        if (!b || !state.enabled) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        frameTell('yts-dv-back');
+      }, true);
+      window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        const t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        if (Array.from(doc.querySelectorAll('.ant-modal-wrap, .ant-image-preview-wrap, .ant-popover, .ant-dropdown, [role="dialog"]')).some((n) => n.getClientRects().length)) return;
+        frameTell('yts-dv-back');
+      });
+    }
   }
 
   /* ---------- 外观切换（深色 / 开关）：整页从头像处圆形扩散 ---------- */
@@ -5250,66 +6264,228 @@
     }, ms);
   }
 
-  let tabDir = 0;
-  let tabLast = -1;
-  let tabSig = '';
-  let tabSince = 0;
-  let listAnimTimer = 0;
+  /* ---------- 组件之间的切换（页签、分页、换周、换课程……） ----------
+   * 平台的做法是：点下去旧内容立刻清空，转圈，再把新内容塞进来，常常还要再重排一两次。
+   * 这里在点下去的那一刻把旧内容复制一份盖在原位，等下面的新内容画完、稳定了，再一次性换过去。
+   * 去过的页签留着上次的画面，再点时直接滑到那份画面，真内容好了在原位接上。
+   * 内容没变（按钮只是开个弹窗之类），盖着的那份和原来一模一样，悄悄撤掉就行。
+   */
+  const SWAP_CTL = [
+    '[role="tab"]', '.ant-tabs-tab', '.ant-segmented-item', '.ant-radio-button-wrapper',
+    '.ant-pagination-item', '.ant-pagination-prev', '.ant-pagination-next', 'nav button', TABBAR + ' li',
+  ].join(', ');
+  // 这几页的切换按钮没有统一的标记：课程页的课程 / 单元 / 页签，日程的换周，错题集的学科
+  const SWAP_BTN = { course: 'button', schoolcal: 'button', exam: 'button, li' };
+  // 不碰：弹层、插件自己的控件、外壳的导航（那是板块切换）、上传区
+  const SWAP_SKIP = '.ant-modal-root, .ant-popover, .ant-dropdown, .ant-select, .ant-select-dropdown, .ant-picker-dropdown, [role="dialog"], .yts-bar, .yts-fab, .yts-held, .yts-dv, .student-achievement__upload-types, [class*="PcParentStudentLayout_sider"], [class*="PcParentStudentLayout_secondary"], input';
+  const SWAP_CAP = 2600;
+  const swap = { on: null, shots: new Map() };
 
-  function bindTabs() {
-    const tb = doc.querySelector(TABBAR);
-    if (!tb || tb.dataset.ytsTabs) return;
-    tb.dataset.ytsTabs = '1';
-    tb.addEventListener('click', (e) => {
-      const li = e.target && e.target.closest ? e.target.closest('li') : null;
-      if (!li) return;
-      const items = Array.from(tb.querySelectorAll('li'));
-      const cur = tb.querySelector('li[class*="active___"]');
-      const from = cur ? items.indexOf(cur) : -1;
-      const to = items.indexOf(li);
-      if (to < 0 || to === from) return;
-      tabDir = to > from ? 1 : -1;
-      tabSig = listSig();
-      tabSince = Date.now();
-      settleWatch(1400);
-      if (motionFull()) doc.querySelectorAll(GROUP).forEach((g) => g.classList.add('yts-list-out'));
-    }, true);
+  // 从控件往外找：第一个「后面跟着一大块内容」的位置，那块内容就是要换的东西
+  function swapBox(ctl) {
+    const tabs = ctl.closest('.ant-tabs');
+    if (tabs) {
+      const h = tabs.querySelector(':scope > .ant-tabs-content-holder');
+      if (h) return h;
+    }
+    if (ctl.closest(TABBAR) || (routeOf() === 'task' && ctl.closest('.ant-pagination'))) return doc.querySelector(CONTENT);
+    const pager = ctl.closest('.ant-pagination');
+    for (let p = pager || ctl; p && p !== doc.body; p = p.parentElement) {
+      let n = pager ? p.previousElementSibling : p.nextElementSibling;
+      for (; n; n = pager ? n.previousElementSibling : n.nextElementSibling) {
+        const r = n.getBoundingClientRect();
+        if (r.width > 200 && r.height > 100) return n;
+      }
+    }
+    return null;
   }
 
-  function syncListDir() {
-    const tb = doc.querySelector(TABBAR);
-    if (!tb) return;
-    const items = tb.querySelectorAll('li');
-    const cur = tb.querySelector('li[class*="active___"]');
-    const idx = cur ? Array.prototype.indexOf.call(items, cur) : -1;
-    if (idx < 0) return;
-    if (idx !== tabLast) {
-      const first = tabLast < 0;
-      tabLast = idx;
-      if (first || !tabDir || !motionFull()) { tabDir = 0; return; }
-    } else if (!tabDir) return;
-    // 正在等新列表渲染出来：等列表签名换了并且稳定了一小会儿（或等了太久）再让整组滑进来。
-    // 太早播的话，动画会挂在马上要被平台重绘换掉的节点上，等于没播。
-    if (!listSettled(tabSig) && Date.now() - tabSince < 1200) return;
-    const dir = tabDir;
-    tabDir = 0;
-    root.style.setProperty('--yts-dir', String(dir));
-    root.classList.add('yts-list-anim');
-    clearTimeout(listAnimTimer);
-    listAnimTimer = setTimeout(() => { if (root) root.classList.remove('yts-list-anim'); }, 640);
-    const groups = Array.from(doc.querySelectorAll(GROUP));
-    if (groups.length) {
-      groups.forEach((g, i) => {
-        g.classList.remove('yts-list-out');
-        g.style.setProperty('--yts-g', String(Math.min(i, 6)));
-        restartAnim(g, 'yts-list-in');
+  const labelOf = (el) => (el.textContent || '').replace(/[\d\s]+/g, '').slice(0, 24);
+
+  // 同一组控件：当前选中的是谁、点的是第几个
+  function swapGroup(ctl) {
+    let g = ctl.parentElement;
+    for (let i = 0; g && i < 2 && g.children.length < 2; i++) g = g.parentElement;
+    const items = g ? Array.from(g.children) : [];
+    const hit = (n) => n.matches('[aria-selected="true"], [aria-current="true"], [class*="active"], [class*="Active"], [class*="checked"], [class*="selected"]')
+      || !!n.querySelector('[aria-selected="true"], [class*="-active"]');
+    const from = items.findIndex(hit);
+    const to = items.findIndex((n) => n.contains(ctl));
+    const same = items.length > 1 && items.length < 12;
+    return { from: same ? from : -1, to: same ? to : -1, cur: same && from >= 0 ? labelOf(items[from]) : '', next: labelOf(ctl) };
+  }
+
+  // 复制眼前这一屏：屏幕外的只留个等高的空壳，长列表也不费劲
+  function swapClone(el, depth) {
+    const h = doc.defaultView.innerHeight;
+    if (depth > 0 && el.children.length) {
+      const c = el.cloneNode(false);
+      el.childNodes.forEach((n) => {
+        if (n.nodeType !== 1) { c.appendChild(n.cloneNode(false)); return; }
+        const r = n.getBoundingClientRect();
+        if (r.height && (r.bottom < -80 || r.top > h + 80)) {
+          const s = n.cloneNode(false);
+          s.style.height = n.offsetHeight + 'px';
+          c.appendChild(s);
+        } else c.appendChild(swapClone(n, depth - 1));
       });
-    } else {
-      // 没有分组的页签（已交 / 已归档）：整张列表一起滑进来
-      const box = doc.querySelector(CONTENT);
-      if (box) restartAnim(box, 'yts-list-in');
+      if (el.scrollTop || el.scrollLeft) c._ytsScroll = [el.scrollLeft, el.scrollTop];
+      return c;
+    }
+    const c = el.cloneNode(true);
+    const a = [el].concat(Array.from(el.querySelectorAll('*')));
+    const b = [c].concat(Array.from(c.querySelectorAll('*')));
+    a.forEach((n, i) => {
+      if (n.scrollTop || n.scrollLeft) b[i]._ytsScroll = [n.scrollLeft, n.scrollTop];
+      if (n.tagName === 'CANVAS') { try { b[i].getContext('2d').drawImage(n, 0, 0); } catch (e) { /* 空画布 */ } }
+      if (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA') b[i].value = n.type === 'file' ? '' : n.value;
+    });
+    return c;
+  }
+
+  function opaqueBg(el) {
+    for (let p = el; p; p = p.parentElement) {
+      const c = getComputedStyle(p).backgroundColor;
+      if (c && c !== 'transparent' && !/,\s*0\)$/.test(c)) return c;
+    }
+    return 'var(--yts-bg)';
+  }
+
+  function swapShot(box) {
+    if (box.querySelector('iframe, video, embed, object') || box.getElementsByTagName('*').length > 12000) return null;
+    const c = swapClone(box, 5);
+    c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+    c.querySelectorAll('input[name]').forEach((n) => n.removeAttribute('name')); // 单选框同名会互相取消
+    c.removeAttribute('id');
+    c.classList.add('yts-held');
+    c.setAttribute('aria-hidden', 'true');
+    c.inert = true;
+    c.style.setProperty('--yts-held-bg', opaqueBg(box));
+    return c;
+  }
+
+  function swapPlace(st, el) {
+    const h = st.host.getBoundingClientRect();
+    el.style.left = Math.round(st.rect.left - h.left - st.host.clientLeft + st.host.scrollLeft) + 'px';
+    el.style.top = Math.round(st.rect.top - h.top - st.host.clientTop + st.host.scrollTop) + 'px';
+    el.style.width = st.rect.width + 'px';
+    el.style.height = st.rect.height + 'px';
+    st.host.appendChild(el);
+    [el].concat(Array.from(el.querySelectorAll('*'))).forEach((n) => {
+      if (n._ytsScroll) { n.scrollLeft = n._ytsScroll[0]; n.scrollTop = n._ytsScroll[1]; }
+    });
+  }
+
+  function swapSlide(el, inn, st, soft) {
+    if (!el || !el.animate) return null;
+    const x = motionLevel() === 'lite' || soft || hasFixed(el) ? 0 : st.dir * (inn ? 22 : -14);
+    const a = { opacity: 0, transform: 'translateX(' + x + 'px)' };
+    const b = { opacity: 1, transform: 'none' };
+    return inn
+      ? el.animate([a, b], { duration: 300, delay: 40, easing: EASE_OUT, fill: 'backwards' })
+      : el.animate([b, a], { duration: soft ? 200 : 140, easing: soft ? 'ease' : 'ease-in', fill: 'forwards' });
+  }
+
+  function swapLeave(el, st, soft) {
+    const a = swapSlide(el, false, st, soft);
+    if (!a) { el.remove(); return; }
+    a.onfinish = () => el.remove();
+    setTimeout(() => el.remove(), 320); // 后台标签页里 onfinish 会迟到
+  }
+
+  // now：立刻撤掉（用户又点了别处、滚动了、关了插件）
+  function swapEnd(now) {
+    const st = swap.on;
+    if (!st) return;
+    swap.on = null;
+    clearInterval(st.timer);
+    st.mo.disconnect();
+    st.host.classList.remove('yts-swapping');
+    if (st.pos) st.host.style.position = st.posWas;
+    if (now || !st.last) { st.old.remove(); if (st.shot) st.shot.remove(); }
+    else if (st.shot) swapLeave(st.shot, st, true); // 已经滑到上次的画面了，真内容原位接上
+    else {
+      const box = st.box.isConnected ? st.box : swapBox(st.ctl);
+      if (box && box !== st.old && st.host.contains(box)) swapSlide(box, true, st);
+      swapLeave(st.old, st);
     }
   }
+
+  function swapClick(e) {
+    if (!state.enabled || flip.map || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const t = e.target;
+    if (!t || !t.closest || motionLevel() === 'off' || t.closest(SWAP_SKIP)) return;
+    const extra = SWAP_BTN[routeOf()];
+    const ctl = t.closest(SWAP_CTL) || (extra ? t.closest(extra) : null);
+    // 外壳里只管内容区：侧栏和二级栏是板块切换，另有一套
+    if (ctl && isTop && routeOf() !== 'detail' && !ctl.closest('[class*="PcParentStudentLayout_content-"]')) return;
+    if (!ctl || ctl.disabled || ctl.getAttribute('aria-disabled') === 'true') return;
+    const box = swapBox(ctl);
+    if (!box || box.contains(ctl) || !box.parentElement) return;
+    const g = swapGroup(ctl);
+    if (g.from >= 0 && g.from === g.to) return;
+    // 上一次还没换完又点了：接着用当时盖着的那份，别把半截的内容拍下来
+    const prev = swap.on;
+    let old = null;
+    if (prev && prev.box === box) old = (prev.shot || prev.old).cloneNode(true);
+    if (prev) swapEnd(true);
+    if (!old) old = swapShot(box);
+    if (!old) return;
+    const host = box.parentElement;
+    const st = {
+      ctl: ctl, box: box, host: host, old: old, shot: null, rect: box.getBoundingClientRect(),
+      dir: g.from >= 0 ? (g.to > g.from ? 1 : -1) : /上|prev|left/i.test(ctl.textContent + ' ' + ctl.className) ? -1 : 1,
+      t0: Date.now(), last: 0, timer: 0, mo: null, pos: false, posWas: host.style.position,
+    };
+    if (getComputedStyle(host).position === 'static') { host.style.position = 'relative'; st.pos = true; }
+    host.classList.add('yts-swapping');
+    swapPlace(st, old);
+    const base = routeOf() + '|' + location.hash.split('?')[0] + '|';
+    if (!prev && g.cur) {
+      swap.shots.delete(base + g.cur);
+      swap.shots.set(base + g.cur, { el: old.cloneNode(true), w: st.rect.width, at: Date.now() });
+      if (swap.shots.size > 8) swap.shots.delete(swap.shots.keys().next().value);
+    }
+    // 去过的页签：上次的画面直接滑进来
+    const hit = g.cur && ctl.closest(TABBAR) ? swap.shots.get(base + g.next) : null;
+    if (hit && Math.abs(hit.w - st.rect.width) < 2 && Date.now() - hit.at < 300000) {
+      st.shot = hit.el.cloneNode(true);
+      swapPlace(st, st.shot);
+      swapSlide(st.shot, true, st);
+      const a = swapSlide(old, false, st);
+      if (a) a.onfinish = () => old.remove();
+    }
+    st.mo = new MutationObserver((list) => {
+      for (const m of list) {
+        const n = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        if (!n || (n.closest && n.closest('.yts-held'))) continue;
+        const own = Array.from(m.addedNodes).concat(Array.from(m.removedNodes));
+        if (own.length && own.every((x) => x.nodeType === 1 && x.classList.contains('yts-held'))) continue;
+        if (n !== host && !st.box.contains(n) && st.box.isConnected) continue;
+        st.last = Date.now();
+        return;
+      }
+    });
+    st.mo.observe(host, { childList: true, characterData: true, subtree: true });
+    st.timer = setInterval(() => {
+      const now = Date.now();
+      const el = now - st.t0;
+      if (!host.isConnected) { swapEnd(true); return; }
+      if (!st.last) { if (el > 700 && !net.busy || el > 1500) swapEnd(true); return; }
+      if (!st.shot && el > 320) old.classList.add('is-wait');
+      const spin = Array.from(host.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"]'))
+        .some((n) => !n.closest('.yts-held') && n.getClientRects().length);
+      const calm = now - st.last;
+      // 还有请求在路上：日程的课是晚一步才填进来的，多等等；任务列表只等插件自己的排序
+      const r = routeOf();
+      const late = r === 'schoolcal' ? 1500 : r === 'task' ? 110 : 450;
+      const idle = !spin && calm > 110 && (!net.busy || calm > late) && !(r === 'task' && sort.loading);
+      if (idle || el > SWAP_CAP) swapEnd(false);
+    }, 40);
+    swap.on = st;
+  }
+
+  function swapStop() { if (swap.on) swapEnd(true); }
 
   // 筛选胶囊下面那块会滑的深色底
   function syncChipInd() {
@@ -5465,9 +6641,7 @@
 
   function flipReset() {
     flip.map = null;
-    tabDir = 0;
-    tabLast = -1;
-    if (root) root.classList.remove('yts-flip-pending', 'yts-list-anim');
+    if (root) root.classList.remove('yts-flip-pending');
     doc.querySelectorAll('.yts-flip-out').forEach((box) => {
       if (box._ytsOut) { clearTimeout(box._ytsOut); box._ytsOut = 0; }
       box.classList.remove('yts-flip-out');
@@ -5475,7 +6649,6 @@
     });
     doc.querySelectorAll(GROUP).forEach((g) => {
       if (g._ytsOut) { clearTimeout(g._ytsOut); g._ytsOut = 0; }
-      g.classList.remove('yts-list-out', 'yts-list-in');
     });
     doc.querySelectorAll(CARD).forEach((box) => {
       box.classList.remove('yts-flip-in');
@@ -5532,6 +6705,7 @@
       pageCancel();
       xqRemove();
       scoreRateRemove();
+      detailTimesRemove();
       linkifyRemove();
       markRemove();
       removePopoverRow();
@@ -5568,6 +6742,7 @@
         pageCancel();
         markAccents(doc.querySelector('.student-task-rich-text'));
         scoreRateEnsure();
+        detailTimesEnsure();
         linkifyDetail();
         markEnsure();
       }
@@ -5580,7 +6755,6 @@
     if (!doc.body) return;
     if (!bridge.snap) pingBridge();
     ensureBar();
-    bindTabs();
     bindScroll();
     syncTabInd();
     enhance();
@@ -5590,7 +6764,6 @@
     renderBar();
     enhanceSubmit();
     syncChipInd();
-    syncListDir();
     flipSettle();
   }
 
@@ -5602,10 +6775,12 @@
 
   new MutationObserver(() => {
     page.lastMut = Date.now();
+    if (isTop && page.boot) { navSync(); bar2Scan(); scanNative(); }
     schedule();
   }).observe(doc, { childList: true, subtree: true, characterData: true });
   window.addEventListener('hashchange', () => { syncRoute(); pageStart(false); schedule(); });
   window.addEventListener('resize', () => {
+    stageSync();
     if (bar) { fitBar(); layoutBar(); }
     syncTabInd();
     syncChipInd();
@@ -5616,7 +6791,15 @@
   function boot() {
     root = doc.documentElement;
     if (!root) return;
-    root.classList.add(isTop ? 'yts-top' : 'yts-frame');
+    // 详情层里的详情页按整页排版，和单独打开时一样
+    root.classList.add(isTop || inDetailLayer() ? 'yts-top' : 'yts-frame');
+    if (inDetailLayer()) root.classList.add('yts-embed');
+    frameWatch();
+    doc.addEventListener('click', swapClick, true);
+    doc.addEventListener('pointerover', loadAhead, { passive: true });
+    // 滚动了、在内容里点了：旧画面不能挡着
+    doc.addEventListener('wheel', swapStop, { capture: true, passive: true });
+    if (isTop) doc.addEventListener('click', navGrab, true);
     injectTokens();
     syncRoute();
     // 先按默认的启用状态挂上，避免首屏闪烁；读到存储后再校正

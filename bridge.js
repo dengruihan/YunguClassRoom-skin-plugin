@@ -249,3 +249,168 @@
     };
   } catch (e) { /* 忽略 */ }
 })();
+
+/*
+ * 两件和「切换不露加载」有关的事：
+ * 1) 数一数还有几个请求在路上，告诉内容脚本。页面「就绪」要等请求都回来才算，不然会把
+ *    只加载了一半的内容亮出来。只计数，不看内容。
+ * 2) 平台点任务是建一个 <a target="_blank"> 再 .click()，新开标签页从头加载。这里拦下来，
+ *    交给外壳在当前页展开。Ctrl / ⌘ / Shift / 中键点的照旧新开。
+ */
+(() => {
+  'use strict';
+  if (window.__YTS_FLOW__) return;
+  window.__YTS_FLOW__ = true;
+
+  const TAG = 'yts-bridge';
+  let flying = 0;
+  let told = false;
+  let timer = 0;
+
+  function say(name, payload) {
+    try {
+      window.postMessage({ yts: TAG, dir: 'p2c', name: name, payload: payload }, '*');
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function tell() {
+    timer = 0;
+    const busy = flying > 0;
+    if (busy === told) return;
+    told = busy;
+    say('net', { busy: busy });
+  }
+
+  function count(n) {
+    flying = Math.max(0, flying + n);
+    // 开始立刻说；结束等一拍，接口常常一个接一个
+    if (flying > 0) { clearTimeout(timer); tell(); }
+    else if (!timer || told) { clearTimeout(timer); timer = setTimeout(tell, 60); }
+  }
+
+  // 提交、修改、撤回成果：收起详情后列表要换新的。埋点和读接口不算
+  const WRITE = /\/api\/(?!.*(?:log|track|monitor|report|pageView)).*(?:submit|commit|save|update|delete|remove|confirm|modify|finish)/i;
+
+  function wrote(method, url) {
+    if (!/^(POST|PUT|DELETE|PATCH)$/i.test(method || 'GET') || !WRITE.test(String(url || ''))) return;
+    say('wrote', {});
+  }
+
+  try {
+    const of = window.fetch;
+    if (typeof of === 'function') {
+      window.fetch = function (input, init) {
+        let url = '';
+        let method = 'GET';
+        try {
+          url = typeof input === 'string' ? input : String((input && input.url) || input || '');
+          method = (init && init.method) || (input && input.method) || 'GET';
+        } catch (e) { url = ''; }
+        const p = of.apply(this, arguments);
+        if (p && typeof p.then === 'function') {
+          count(1);
+          p.then((res) => { count(-1); if (res && res.ok) wrote(method, url); }, () => count(-1));
+        }
+        return p;
+      };
+    }
+  } catch (e) { /* 忽略 */ }
+
+  try {
+    const P = XMLHttpRequest.prototype;
+    const oOpen = P.open;
+    const oSend = P.send;
+    P.open = function (method, url) {
+      try { this.__ytsReq = [method, url]; } catch (e) { /* 忽略 */ }
+      return oOpen.apply(this, arguments);
+    };
+    P.send = function () {
+      const xhr = this;
+      let on = false;
+      try {
+        xhr.addEventListener('loadend', () => {
+          if (on) count(-1);
+          on = false;
+          const q = xhr.__ytsReq || [];
+          if (xhr.status >= 200 && xhr.status < 300) wrote(q[0], q[1]);
+        }, { once: true });
+      } catch (e) { /* 忽略 */ }
+      const r = oSend.apply(this, arguments); // 抛错就不计数
+      on = true;
+      count(1);
+      return r;
+    };
+  } catch (e) { /* 忽略 */ }
+
+  /* ---- 点任务 ---- */
+  const PATH = /^\/classroom\/student\/tasks\/(\d+)\/?$/;
+  let last = { t: 0, el: null, mod: false };
+
+  document.addEventListener('click', (e) => {
+    last = { t: Date.now(), el: e.target, mod: e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0 };
+  }, true);
+
+  // 列表里已有的信息：标题、截止时间、说明。拿不到就算了，外壳会用占位块
+  function known(id) {
+    let hit = null;
+    try {
+      const all = window.g_app._store.getState().task.AllTasks;
+      const walk = (o, d) => {
+        if (hit || !o || typeof o !== 'object' || d > 5) return;
+        if (Array.isArray(o)) { o.forEach((x) => walk(x, d + 1)); return; }
+        if (String(o.taskPublishId) === id) { hit = o; return; }
+        if (o.data) walk(o.data, d + 1);
+        if (o.taskList) walk(o.taskList, d + 1);
+      };
+      walk(all, 0);
+    } catch (e) { hit = null; }
+    return hit;
+  }
+
+  function hand(href) {
+    let u = null;
+    try { u = new URL(href, location.href); } catch (e) { return false; }
+    const m = PATH.exec(u.pathname);
+    if (!m || u.origin !== location.origin) return false;
+    if (!document.documentElement.classList.contains('yts-on')) return false;
+    if (Date.now() - last.t < 1500 && last.mod) return false;
+    try {
+      // 只有外壳页接得住；详情页单独开着时照旧
+      const p = window.top.location.pathname;
+      if ((p !== '/' && p !== '/index.html') || !window.top.document.documentElement.classList.contains('yts-on')) return false;
+    } catch (e) { return false; }
+    if (window.name === 'yts-detail') return false;
+    const el = last.el && last.el.isConnected && Date.now() - last.t < 1500 ? last.el : null;
+    const card = el && el.closest ? el.closest('[class*="studentTabCardBox___"], [class*="studentCard___"], [role="button"], li, button') : null;
+    const r = card ? card.getBoundingClientRect() : null;
+    const k = known(m[1]);
+    try {
+      window.top.postMessage({
+        yts: TAG,
+        dir: 'p2c',
+        name: 'detail-open',
+        payload: {
+          url: u.href,
+          rect: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null,
+          title: k ? k.title : '',
+          deadline: k ? k.deadlineTimeMillis : null,
+          html: k ? k.taskDescription : '',
+        },
+      }, location.origin);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  try {
+    const oClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.target === '_blank' && hand(this.href)) return undefined;
+      return oClick.apply(this, arguments);
+    };
+    const oOpenWin = window.open;
+    window.open = function (url, target) {
+      if (url && (!target || target === '_blank') && hand(String(url))) return null;
+      return oOpenWin.apply(this, arguments);
+    };
+  } catch (e) { /* 忽略 */ }
+})();

@@ -4,181 +4,168 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>设置 · 云谷任务 · 换肤</title>
+<link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
-<div class="wrap">
-  <header class="page-head">
+<div class="layout">
+  <aside class="side">
     <div class="brand">
-      <img src="icons/icon48.png" alt="" width="32" height="32">
-      <div>
-        <h1>设置</h1>
-        <p class="sub">云谷任务 · 换肤 <span id="ver"></span></p>
-      </div>
+      <img src="icons/icon48.png" alt="" width="36" height="36">
+      <div><b>云谷任务 · 换肤</b><small id="ver"></small></div>
     </div>
-  </header>
+    <nav id="nav" aria-label="设置分类">
+      <a href="#look">外观</a>
+      <a href="#tasks">任务列表</a>
+      <a href="#submit">提交</a>
+      <a href="#splashSec">启动动画</a>
+      <a href="#account">云谷账号</a>
+      <a href="#about">关于</a>
+    </nav>
+  </aside>
 
-  <section class="card" id="account">
-    <div class="card-head">
-      <h2>账号</h2>
-      <span class="chip" id="loginState">检测中</span>
-    </div>
-    <div class="acct">
-      <span class="avatar-wrap">
-        <img class="avatar" id="avatar" alt="" hidden>
-        <span class="avatar-ph" id="avatarPh"></span>
-      </span>
-      <span class="acct-meta">
-        <b id="acctName">—</b>
-        <small id="acctSub">正在读取账号信息…</small>
-      </span>
-    </div>
-    <div class="acct-actions" id="acctActions" hidden>
-      <button class="btn" id="openSite" type="button">打开云谷课堂</button>
-    </div>
-    <div class="rows">
-      <button class="row" type="button" id="rowPortrait">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6"/></svg></span>
-        <span class="main"><b>头像设置</b><small>更换云谷课堂里的头像照片</small></span>
-        <span class="go" aria-hidden="true">›</span>
-      </button>
-      <button class="row" type="button" id="rowPsd">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3m-3 3 2.5 2.5M14 6l2.5 2.5"/></svg></span>
-        <span class="main"><b>密码重置</b><small>修改云谷课堂的登录密码</small></span>
-        <span class="go" aria-hidden="true">›</span>
-      </button>
-      <div class="row" id="rowLang">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/></svg></span>
-        <span class="main"><b>语言设置</b><small>云谷课堂界面语言，切换后已打开的页面会自动刷新</small></span>
-        <span class="seg" id="langSeg" role="group" aria-label="界面语言">
-          <button type="button" data-v="cn">中文</button>
-          <button type="button" data-v="en">English</button>
-        </span>
+  <main>
+    <section id="look">
+      <h2>外观</h2>
+      <div class="rows">
+        <label class="row">
+          <span class="main"><b>启用换肤</b><small>关掉后云谷课堂完全恢复原样</small></span>
+          <input type="checkbox" class="switch" id="enabled">
+        </label>
+        <div class="row stack">
+          <span class="main"><b>明暗</b><small id="themeHint"></small></span>
+          <div class="themes" id="themeSeg" role="group" aria-label="明暗">
+            <button type="button" data-v="system"><span class="thumb"><i></i><i class="d half"></i></span>跟随系统</button>
+            <button type="button" data-v="light"><span class="thumb"><i></i></span>浅色</button>
+            <button type="button" data-v="dark"><span class="thumb"><i class="d"></i></span>深色</button>
+          </div>
+        </div>
+        <div class="row">
+          <span class="main"><b>动效</b><small id="motionHint"></small></span>
+          <span class="seg" id="motionSeg" role="group" aria-label="动效">
+            <button type="button" data-v="full">完整</button>
+            <button type="button" data-v="lite">精简</button>
+            <button type="button" data-v="off">关闭</button>
+          </span>
+        </div>
       </div>
-      <button class="row danger" type="button" id="rowLogout">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/></svg></span>
-        <span class="main"><b>退出登录</b><small id="logoutSub">退出当前云谷课堂账号</small></span>
-        <span class="go" aria-hidden="true">›</span>
-      </button>
-    </div>
-  </section>
+    </section>
 
-  <section class="card">
-    <div class="card-head"><h2>外观</h2></div>
-    <div class="rows">
-      <label class="row" for="enabled">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 20V9"/></svg></span>
-        <span class="main"><b>启用换肤</b><small>关掉后云谷课堂完全恢复原样</small></span>
-        <input type="checkbox" class="switch" id="enabled">
-      </label>
-      <label class="row" for="splash">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="4"/></svg></span>
-        <span class="main"><b>启动动画</b><small>打开云谷课堂时播放 logo 动画，点一下或按 Esc 可跳过</small></span>
-        <input type="checkbox" class="switch" id="splash">
-      </label>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-        <span class="main"><b>播放时机</b><small>只在打开云谷课堂（task.yungu.org）时播放</small></span>
-        <span class="seg" id="splashEverySeg" role="group" aria-label="播放时机">
-          <button type="button" data-v="always">每次打开</button>
-          <button type="button" data-v="daily">每天一次</button>
-          <button type="button" data-v="session">每次会话</button>
-        </span>
+    <section id="tasks">
+      <h2>任务列表</h2>
+      <div class="rows">
+        <div class="row">
+          <span class="main"><b>截止时间按哪个时区显示</b><small id="tzHint"></small></span>
+          <span class="seg" id="tzSeg" role="group" aria-label="截止时间与倒计时用的时区">
+            <button type="button" data-v="beijing">北京时间</button>
+            <button type="button" data-v="local">电脑时区</button>
+          </span>
+        </div>
+        <div class="row">
+          <span class="main"><b>已交任务排序</b><small>「已交 / 已归档」页签打开时的顺序</small></span>
+          <span class="seg" id="sortSeg" role="group" aria-label="已交任务排序">
+            <button type="button" data-v="default">默认</button>
+            <button type="button" data-v="submit">提交时间</button>
+            <button type="button" data-v="deadline">截止时间</button>
+            <button type="button" data-v="publish">发布时间</button>
+          </span>
+        </div>
+        <div class="row" id="rowDir">
+          <span class="main"><b>排序方向</b></span>
+          <span class="seg" id="dirSeg" role="group" aria-label="排序方向">
+            <button type="button" data-v="desc">最新在前</button>
+            <button type="button" data-v="asc">最早在前</button>
+          </span>
+        </div>
+        <label class="row">
+          <span class="main"><b>显示任务统计页</b><small>菜单里多出平台的「Task Insights」入口</small></span>
+          <input type="checkbox" class="switch" id="insights">
+        </label>
       </div>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg></span>
-        <span class="main"><b>预览启动动画</b><small>新开一个云谷课堂标签页，立刻播一遍</small></span>
-        <button class="btn" type="button" id="splashPreview">播放</button>
-      </div>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></svg></span>
-        <span class="main"><b>深色模式</b><small id="themeHint">跟随系统时，切换系统外观会自动跟着变</small></span>
-        <span class="seg" id="themeSeg" role="group" aria-label="深色模式">
-          <button type="button" data-v="system">跟随系统</button>
-          <button type="button" data-v="light">浅色</button>
-          <button type="button" data-v="dark">深色</button>
-        </span>
-      </div>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2-5 4-5 6 0s4 5 6 0 4-5 6 0"/></svg></span>
-        <span class="main"><b>动效</b><small id="motionHint">页面切换、侧栏滑块、列表重排的过渡动画</small></span>
-        <span class="seg" id="motionSeg" role="group" aria-label="动效">
-          <button type="button" data-v="full">完整</button>
-          <button type="button" data-v="lite">精简</button>
-          <button type="button" data-v="off">关闭</button>
-        </span>
-      </div>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3"/></svg></span>
-        <span class="main"><b>已交任务排序</b><small>任务列表「已交 / 已归档」页签的默认排序</small></span>
-        <span class="seg" id="sortSeg" role="group" aria-label="已交任务排序">
-          <button type="button" data-v="default">默认</button>
-          <button type="button" data-v="submit">提交时间</button>
-          <button type="button" data-v="deadline">截止时间</button>
-          <button type="button" data-v="publish">发布时间</button>
-        </span>
-      </div>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg></span>
-        <span class="main"><b>排序方向</b><small>按时间排序时，新的在前还是旧的在前</small></span>
-        <span class="seg" id="dirSeg" role="group" aria-label="排序方向">
-          <button type="button" data-v="desc">最新在前</button>
-          <button type="button" data-v="asc">最早在前</button>
-        </span>
-      </div>
-      <label class="row" for="insights">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m5 10V4m5 16v-7m5 7V8"/></svg></span>
-        <span class="main"><b>显示任务统计页</b><small>默认不显示「Task Insights」入口；打开后菜单里会多出这一项，直接访问也会放行</small></span>
-        <input type="checkbox" class="switch" id="insights">
-      </label>
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></span>
-        <span class="main"><b>恢复默认设置</b><small>把插件设置恢复成刚安装时的状态</small></span>
-        <button class="btn" id="reset" type="button">恢复默认</button>
-      </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="card">
-    <div class="card-head"><h2>时间显示</h2></div>
-    <div class="rows">
-      <div class="row">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-        <span class="main"><b>截止时间与倒计时</b><small id="tzHint">倒计时和卡片上的截止时间永远用同一个时区</small></span>
-        <span class="seg" id="tzSeg" role="group" aria-label="截止时间与倒计时用的时区">
-          <button type="button" data-v="beijing">北京时间</button>
-          <button type="button" data-v="local">电脑时区</button>
-        </span>
+    <section id="submit">
+      <h2>提交</h2>
+      <div class="rows">
+        <label class="row">
+          <span class="main"><b>所有任务都可标记为已交</b><small>给要求附件的任务补一个「标记为已交」按钮，点两次才提交。标记之后学生端撤不回来</small></span>
+          <input type="checkbox" class="switch" id="markAll">
+        </label>
+        <label class="row">
+          <span class="main"><b>粘贴文件后直接提交</b><small>在任务详情页粘贴文件会自动上传。默认停在这一步，由你点提交；打开后传完直接提交</small></span>
+          <input type="checkbox" class="switch" id="pasteSubmit">
+        </label>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="card">
-    <div class="card-head"><h2>任务提交</h2></div>
-    <div class="rows">
-      <label class="row" for="markAll">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></span>
-        <span class="main"><b>所有任务都可标记为已交</b><small>要求附件的任务平台不给「标记为已交」按钮，打开后由插件补一个，点两次才会提交；标记之后学生端撤不回来</small></span>
-        <input type="checkbox" class="switch" id="markAll">
-      </label>
-      <label class="row" for="pasteSubmit">
-        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/></svg></span>
-        <span class="main"><b>粘贴文件后直接提交</b><small>在任务详情页粘贴剪贴板里的文件：默认只上传附件、提交由你点；打开后传完直接提交</small></span>
-        <input type="checkbox" class="switch" id="pasteSubmit">
-      </label>
-    </div>
-  </section>
+    <section id="splashSec">
+      <h2>启动动画</h2>
+      <div class="rows">
+        <label class="row">
+          <span class="main"><b>播放启动动画</b><small>打开云谷课堂时播放学校 logo，点一下或按 Esc 跳过</small></span>
+          <input type="checkbox" class="switch" id="splash">
+        </label>
+        <div class="row" id="rowEvery">
+          <span class="main"><b>多久播一次</b></span>
+          <span class="seg" id="splashEverySeg" role="group" aria-label="播放时机">
+            <button type="button" data-v="always">每次打开</button>
+            <button type="button" data-v="daily">每天一次</button>
+            <button type="button" data-v="session">每次会话</button>
+          </span>
+        </div>
+        <div class="row">
+          <span class="main"><b>预览</b><small>新开一个云谷课堂标签页，立刻播一遍</small></span>
+          <button class="btn" type="button" id="splashPreview">播放</button>
+        </div>
+      </div>
+    </section>
 
-  <section class="card">
-    <div class="card-head"><h2>关于</h2></div>
-    <div class="about">
-      <p>这个插件只在你自己的浏览器里改云谷课堂的排版和配色：不会把任何数据发给第三方。排序、课程筛选、成绩组成、未读数等功能会用你自己的登录状态向云谷课堂的接口读取数据；只有你主动提交作业、标记已交或改账号设置时才会写入。账号相关的操作（头像、密码、语言、登出）都直接调用云谷课堂自己的页面和接口。</p>
-      <dl class="kv">
-        <div><dt>版本</dt><dd id="ver2">—</dd></div>
-        <div><dt>作用范围</dt><dd>task.yungu.org · evaluation.yungu.org · further-education.yungu.org</dd></div>
-      </dl>
-    </div>
-  </section>
+    <section id="account">
+      <h2>云谷账号</h2>
+      <div class="rows">
+        <div class="row acct">
+          <span class="avatar-wrap">
+            <img class="avatar" id="avatar" alt="" hidden>
+            <span class="avatar-ph" id="avatarPh"></span>
+          </span>
+          <span class="main"><b id="acctName">—</b><small id="acctSub">正在读取账号信息…</small></span>
+          <span class="chip" id="loginState">检测中</span>
+          <span id="acctActions" hidden><button class="btn primary" id="openSite" type="button">去登录</button></span>
+        </div>
+        <button class="row" type="button" id="rowPortrait">
+          <span class="main"><b>更换头像</b></span><span class="go" aria-hidden="true"></span>
+        </button>
+        <button class="row" type="button" id="rowPsd">
+          <span class="main"><b>修改密码</b></span><span class="go" aria-hidden="true"></span>
+        </button>
+        <div class="row" id="rowLang">
+          <span class="main"><b>界面语言</b><small>切换后，已打开的云谷课堂页面会自动刷新</small></span>
+          <span class="seg" id="langSeg" role="group" aria-label="界面语言">
+            <button type="button" data-v="cn">中文</button>
+            <button type="button" data-v="en">English</button>
+          </span>
+        </div>
+        <button class="row danger" type="button" id="rowLogout">
+          <span class="main"><b>退出登录</b><small id="logoutSub">退出当前云谷课堂账号</small></span>
+        </button>
+      </div>
+    </section>
+
+    <section id="about">
+      <h2>关于</h2>
+      <div class="rows">
+        <div class="row about">
+          <p>样式全部在你自己的浏览器里完成，不会把任何数据发给第三方。</p>
+          <p>排序、课程筛选、成绩组成、未读数等功能会用你自己的登录状态向云谷课堂的接口读取数据；只有你主动提交作业、标记已交或改账号设置时才会写入。头像、密码、语言、登出都直接调用云谷课堂自己的页面和接口。</p>
+          <p class="scope">版本 <span id="ver2">—</span>，作用于 task.yungu.org、evaluation.yungu.org、further-education.yungu.org</p>
+        </div>
+        <div class="row">
+          <span class="main"><b>恢复默认设置</b><small>只重置插件设置，不影响云谷账号</small></span>
+          <button class="btn" id="reset" type="button">恢复默认</button>
+        </div>
+      </div>
+    </section>
+  </main>
 </div>
 
 <div class="modal" id="modal" hidden>
@@ -202,7 +189,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
 <script src="options.js"></script>
 </body>
 </html>
