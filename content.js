@@ -5452,6 +5452,7 @@
     set('width', r.width + 'px');
     set('height', r.height + 'px');
     set('margin', '0');
+    set('box-sizing', 'border-box');
   }
 
   function placeSnap(g, keepScroll) {
