@@ -3180,6 +3180,26 @@ body:has(> .yts-stage > :is(.is-on, .is-out, .yts-ghost, .yts-skel)) [class*="Pc
   font-weight: 600;
 }
 
+.yts-dv-pre header button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: 0 12px 0 -48px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--yts-text-2);
+  cursor: pointer;
+}
+
+.yts-dv-pre header button:hover {
+  background: var(--yts-hover);
+  color: var(--yts-text);
+}
+
 .yts-dv-pre header b {
   overflow: hidden;
   text-overflow: ellipsis;
