@@ -2463,6 +2463,13 @@ html.yts-on .yts-mark-btn:hover:not(:disabled) {
   color: var(--yts-accent);
 }
 
+html.yts-on .yts-mark-btn.is-armed,
+html.yts-on .yts-mark-btn.is-armed:hover:not(:disabled) {
+  border-color: #d44c47;
+  background: #d44c47;
+  color: #fff;
+}
+
 html.yts-on .yts-mark-btn:disabled {
   opacity: 0.6;
   cursor: default;
