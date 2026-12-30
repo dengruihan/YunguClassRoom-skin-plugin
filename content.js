@@ -6270,7 +6270,11 @@
       const spin = Array.from(host.querySelectorAll('.ant-spin-spinning, [class*="skeleton"], [class*="Skeleton"], [class*="_loading"]'))
         .some((n) => !n.closest('.yts-held') && n.getClientRects().length);
       const calm = now - st.last;
-      if (!spin && calm > 110 && (!net.busy || calm > 450) || el > SWAP_CAP) swapEnd(false);
+      // 还有请求在路上：日程的课是晚一步才填进来的，多等等；任务列表只等插件自己的排序
+      const r = routeOf();
+      const late = r === 'schoolcal' ? 1500 : r === 'task' ? 180 : 450;
+      const idle = !spin && calm > 110 && (!net.busy || calm > late) && !(r === 'task' && sort.loading);
+      if (idle || el > SWAP_CAP) swapEnd(false);
     }, 40);
     swap.on = st;
   }
