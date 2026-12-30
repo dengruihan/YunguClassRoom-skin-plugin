@@ -3067,6 +3067,11 @@ html.yts-on.yts-page-pending [class*="PcParentStudentLayout_content-"]:not(.yts-
   pointer-events: none;
 }
 
+/* 有的板块（评估练习）内容区自带 z-index: 10，会盖住舞台。舞台上有东西时把内容区圈成一层 */
+body:has(> .yts-stage > :is(.is-on, .is-out, .yts-ghost, .yts-skel)) [class*="PcParentStudentLayout_contentShell-"] {
+  isolation: isolate;
+}
+
 .yts-stage > .yts-kf {
   position: absolute !important;
   margin: 0 !important;
