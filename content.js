@@ -1168,6 +1168,23 @@
     return all;
   }
 
+  const ahead = { sig: '', at: 0, job: null };
+
+  // 鼠标移到「已交」「已归档」上：整张列表先取起来，点下去就不用等排序
+  function loadAhead(e) {
+    const li = e.target && e.target.closest ? e.target.closest(TABBAR + ' li') : null;
+    if (!li || !state.enabled || !isListFrame() || (state.sort === 'default' && !state.course)) return;
+    const status = li.id === 'tab1' ? 2 : li.id === 'tab2' ? 1 : 0;
+    if (!status || status === statusOf()) return;
+    const s = taskState() || {};
+    const p = { status: status, courseId: s.courseId || '', keyword: s.keyWord || '', semesterId: status === 1 ? s.semesterId || '' : '' };
+    const sig = sigOf(p);
+    if (ahead.sig === sig && Date.now() - ahead.at < 8000) return;
+    ahead.sig = sig;
+    ahead.at = Date.now();
+    ahead.job = loadAll(p).catch(() => null);
+  }
+
   async function currentUserId() {
     const c = await fetchJson('/api/currentUser');
     return c && c.userId ? c.userId : null;
@@ -1344,7 +1361,10 @@
     renderBar();
     try {
       if (!sort.all || sort.sig !== sig) {
-        const all = await loadAll(p);
+        // 鼠标移到页签上时已经先取了一份
+        const early = ahead.sig === sig && Date.now() - ahead.at < 8000 ? await ahead.job : null;
+        ahead.sig = '';
+        const all = early || await loadAll(p);
         const st = taskState();
         if (!st || sigOf(paramsOf(st)) !== sig) {
           // 加载期间查询条件又变了：丢掉这份数据，等下一轮重新取
@@ -6590,6 +6610,7 @@
     if (inDetailLayer()) root.classList.add('yts-embed');
     frameWatch();
     doc.addEventListener('click', swapClick, true);
+    doc.addEventListener('pointerover', loadAhead, { passive: true });
     // 滚动了、在内容里点了：旧画面不能挡着
     doc.addEventListener('wheel', swapStop, { capture: true, passive: true });
     if (isTop) doc.addEventListener('click', navGrab, true);

@@ -4,7 +4,7 @@
 
 > A Chrome extension that reskins 云谷课堂 (YunguClassRoom) — a date-first task list with a two-week strip, countdowns, system-following dark mode, task sorting, and a unified settings page. It only talks to 云谷课堂's own servers; no data is sent to third parties.
 
-**当前版本：v3.0.1** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
+**当前版本：v3.1.0** ｜ 作用范围：`task.yungu.org` · `evaluation.yungu.org` · `further-education.yungu.org`
 
 ---
 
@@ -35,9 +35,11 @@
 
 ### 动效
 - **侧栏选中底**：换板块时从旧位置滑到新位置
-- **页面切换**：旧内容淡出、顶部进度线走一遍、新内容就绪后升起；内容迟迟不来有硬上限，不会把页面一直藏着
+- **板块切换不露加载**：学习、任务、日程、评估练习本来每次进入都要从头加载，现在打开云谷课堂后趁空闲在后台先备好，点下去直接就是内容；去过的板块留着上次的画面，真内容好了原位接上；第一次进的板块先放一块占位。备着的页面超过 90 秒会在后面悄悄换新
+- **任务详情在当前页展开**：点任务不再另开标签页，从那一行展开，先用列表里已有的标题、截止时间和说明铺好，真页面就绪后换上。返回按钮、`Esc`、浏览器后退都能收起；按住 `Ctrl` / `⌘` 点仍然开新标签页
+- **组件切换**：页签、换周、换课程、换学科、翻页时，旧内容留在原位，新内容画好、稳定了再一次换过去，中间不清空、不转圈
 - **板块衔接**：任务列表页签按方向滑动；筛选 / 排序 / 翻页时卡片重排（FLIP），被筛掉的原地淡出
-- **微交互**：计数滚动、骨架屏微光、弹层统一上浮、详情页入场
+- **微交互**：计数滚动、骨架屏微光、弹层统一上浮
 - **深色切换**：整页从头像处圆形扩散
 - **三档可调**：设置里可选「完整 / 精简 / 关闭」；系统开了「减少动态效果」时按精简处理
 
