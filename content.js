@@ -5359,10 +5359,21 @@
   const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
   // 进场 / 离场。方向跟着侧栏走：往下切，新内容从下面上来；往上切，从上面下来
+  /* 祖先一带 transform，里面 position: fixed 的东西就改成相对它定位，动画开始和结束时各跳一次。
+   * 里面有这种东西的，只淡入淡出，不挪位置 */
+  function hasFixed(el) {
+    if (el.tagName === 'IFRAME' || el.classList.contains('yts-ghost')) return false;
+    const list = el.getElementsByTagName('*');
+    for (let i = 0; i < list.length && i < 3000; i++) {
+      if (getComputedStyle(list[i]).position === 'fixed') return true;
+    }
+    return false;
+  }
+
   function playIn(el) {
     const lv = motionLevel();
     if (lv === 'off' || !el.animate) return;
-    const y = lv === 'lite' ? 0 : page.dir * 14;
+    const y = lv === 'lite' || hasFixed(el) ? 0 : page.dir * 14;
     el.animate(
       [{ opacity: 0, transform: 'translateY(' + y + 'px)' }, { opacity: 1, transform: 'none' }],
       { duration: 320, delay: 40, easing: EASE_OUT, fill: 'backwards' }
@@ -5413,9 +5424,34 @@
     g.__ytsScroll = [];
     if (main.scrollTop) g.__ytsScroll.push([g, main.scrollTop]);
     if (from.length === to.length) {
-      for (let i = 0; i < from.length; i++) if (from[i].scrollTop) g.__ytsScroll.push([to[i], from[i].scrollTop]);
+      for (let i = 0; i < from.length; i++) {
+        if (from[i].scrollTop) g.__ytsScroll.push([to[i], from[i].scrollTop]);
+        if (getComputedStyle(from[i]).position === 'fixed') pinFixed(main, from[i], to[i]);
+      }
     }
     return g;
+  }
+
+  // 目标页整页是 position: fixed。画面要带着动画挪动，里面的得改成跟着画面走
+  function pinFixed(main, el, copy) {
+    let cb = el.parentElement;
+    while (cb && cb !== main) {
+      const c = getComputedStyle(cb);
+      if (c.position !== 'static' || c.transform !== 'none') break;
+      cb = cb.parentElement;
+    }
+    if (!cb) return;
+    const r = el.getBoundingClientRect();
+    const b = cb.getBoundingClientRect();
+    const set = (k, v) => copy.style.setProperty(k, v, 'important');
+    set('position', 'absolute');
+    set('left', r.left - b.left - cb.clientLeft + cb.scrollLeft + 'px');
+    set('top', r.top - b.top - cb.clientTop + cb.scrollTop + 'px');
+    set('right', 'auto');
+    set('bottom', 'auto');
+    set('width', r.width + 'px');
+    set('height', r.height + 'px');
+    set('margin', '0');
   }
 
   function placeSnap(g, keepScroll) {
@@ -6315,7 +6351,7 @@
 
   function swapSlide(el, inn, st, soft) {
     if (!el || !el.animate) return null;
-    const x = motionLevel() === 'lite' || soft ? 0 : st.dir * (inn ? 22 : -14);
+    const x = motionLevel() === 'lite' || soft || hasFixed(el) ? 0 : st.dir * (inn ? 22 : -14);
     const a = { opacity: 0, transform: 'translateX(' + x + 'px)' };
     const b = { opacity: 1, transform: 'none' };
     return inn
